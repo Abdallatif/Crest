@@ -5,9 +5,9 @@
 import { WireReader, WireWriter } from "./wire";
 
 /** SHA-256 of the canonical contract schema, which the core refuses any other than. */
-export const fingerprint = Uint8Array.of(0xa2, 0x76, 0x2a, 0x08, 0x27, 0xd3, 0x7a, 0xe4, 0xab, 0xc3, 0xa7, 0x4d, 0x3b, 0xca, 0x5a, 0x7c, 0x78, 0xf6, 0x68, 0x0c, 0x7d, 0xc5, 0xff, 0x26, 0xec, 0x6b, 0xd2, 0xfa, 0xd0, 0xb4, 0x23, 0xfe);
+export const fingerprint = Uint8Array.of(0xe8, 0xbf, 0xae, 0x81, 0x2c, 0xd2, 0xe3, 0xc2, 0x91, 0x7b, 0x1b, 0xa4, 0x61, 0x23, 0xf0, 0x41, 0x68, 0x05, 0xc3, 0x9c, 0x54, 0xd7, 0x02, 0xda, 0x0e, 0x8e, 0xab, 0x60, 0xcc, 0x68, 0xeb, 0x60);
 /** SHA-256 of the engine contract alone, which an engine binding registers with. */
-export const engineFingerprint = Uint8Array.of(0x13, 0xd2, 0xd2, 0x3e, 0x29, 0x6a, 0xd7, 0x91, 0x20, 0x7c, 0xd1, 0x23, 0x0c, 0xf8, 0x12, 0x38, 0xe5, 0xe6, 0xaa, 0x83, 0xb8, 0x2d, 0x50, 0x0e, 0x79, 0xf5, 0x6f, 0x21, 0xd3, 0xc7, 0x91, 0x0e);
+export const engineFingerprint = Uint8Array.of(0x38, 0xa5, 0xc2, 0xb6, 0xbf, 0x99, 0xe1, 0x55, 0xe5, 0x43, 0x9a, 0xc5, 0xda, 0xd9, 0x8c, 0x18, 0x1d, 0x74, 0x0f, 0x51, 0x53, 0xc2, 0xf5, 0x2e, 0x09, 0x1b, 0xce, 0x24, 0x0f, 0x30, 0x76, 0xd0);
 
 // Enums
 
@@ -15,11 +15,13 @@ export enum AuthenticationHandling {
     PromptForCredentials = 0,
     PerformDefaultHandling = 1,
     Cancel = 2,
+    TryNextScheme = 3,
 }
 
 export enum AuthenticationScheme {
     Basic = 0,
     Digest = 1,
+    Ntlm = 2,
 }
 
 export enum CredentialCaptureAction {
@@ -410,16 +412,21 @@ export interface AuthenticationMethod {
     readonly tag: number;
     readonly name: string;
     readonly promptsForCredentials: boolean;
+    readonly usesSystemCredential: boolean;
 }
 
-const AuthenticationMethod_HttpBasic: AuthenticationMethod = Object.freeze({ tag: 0, name: "httpBasic", promptsForCredentials: true });
-const AuthenticationMethod_HttpDigest: AuthenticationMethod = Object.freeze({ tag: 1, name: "httpDigest", promptsForCredentials: true });
-const AuthenticationMethod_Other: AuthenticationMethod = Object.freeze({ tag: 2, name: "other", promptsForCredentials: false });
+const AuthenticationMethod_HttpBasic: AuthenticationMethod = Object.freeze({ tag: 0, name: "httpBasic", promptsForCredentials: true, usesSystemCredential: false });
+const AuthenticationMethod_HttpDigest: AuthenticationMethod = Object.freeze({ tag: 1, name: "httpDigest", promptsForCredentials: true, usesSystemCredential: false });
+const AuthenticationMethod_Other: AuthenticationMethod = Object.freeze({ tag: 2, name: "other", promptsForCredentials: false, usesSystemCredential: false });
+const AuthenticationMethod_HttpNtlm: AuthenticationMethod = Object.freeze({ tag: 3, name: "httpNtlm", promptsForCredentials: true, usesSystemCredential: false });
+const AuthenticationMethod_HttpNegotiate: AuthenticationMethod = Object.freeze({ tag: 4, name: "httpNegotiate", promptsForCredentials: false, usesSystemCredential: true });
 export const AuthenticationMethod = Object.freeze({
     httpBasic: AuthenticationMethod_HttpBasic,
     httpDigest: AuthenticationMethod_HttpDigest,
     other: AuthenticationMethod_Other,
-    all: [AuthenticationMethod_HttpBasic, AuthenticationMethod_HttpDigest, AuthenticationMethod_Other] as readonly AuthenticationMethod[],
+    httpNtlm: AuthenticationMethod_HttpNtlm,
+    httpNegotiate: AuthenticationMethod_HttpNegotiate,
+    all: [AuthenticationMethod_HttpBasic, AuthenticationMethod_HttpDigest, AuthenticationMethod_Other, AuthenticationMethod_HttpNtlm, AuthenticationMethod_HttpNegotiate] as readonly AuthenticationMethod[],
     named(name: string | null | undefined): AuthenticationMethod | undefined {
         return AuthenticationMethod.all.find(member => member.name === name);
     },
@@ -6658,6 +6665,7 @@ export interface ChallengeHandling {
     readonly method: AuthenticationMethod;
     readonly isProxy: boolean;
     readonly previousFailureCount: number;
+    readonly hasSystemCredential: boolean;
 }
 export function ChallengeHandling(fields: Omit<ChallengeHandling, "$kind">): ChallengeHandling {
     return { $kind: "ChallengeHandling", ...fields };
@@ -22055,12 +22063,14 @@ export function readChallengeHandling(reader: WireReader): ChallengeHandling {
     const method = readAuthenticationMethod(reader);
     const isProxy = reader.readBool();
     const previousFailureCount = reader.readInt32();
-    return { $kind: "ChallengeHandling", method, isProxy, previousFailureCount };
+    const hasSystemCredential = reader.readBool();
+    return { $kind: "ChallengeHandling", method, isProxy, previousFailureCount, hasSystemCredential };
 }
 export function writeChallengeHandling(writer: WireWriter, value: ChallengeHandling): void {
     writeAuthenticationMethod(writer, value.method);
     writer.writeBool(value.isProxy);
     writer.writeInt32(value.previousFailureCount);
+    writer.writeBool(value.hasSystemCredential);
 }
 
 export function readChangeEngineExtension(reader: WireReader): ChangeEngineExtension {
@@ -36063,14 +36073,14 @@ export function writeZoomPage(writer: WireWriter, value: ZoomPage): void {
 }
 
 export function readAuthenticationHandling(reader: WireReader): AuthenticationHandling {
-    return reader.readEnum(3) as AuthenticationHandling;
+    return reader.readEnum(4) as AuthenticationHandling;
 }
 export function writeAuthenticationHandling(writer: WireWriter, value: AuthenticationHandling): void {
     writer.writeEnum(value);
 }
 
 export function readAuthenticationScheme(reader: WireReader): AuthenticationScheme {
-    return reader.readEnum(2) as AuthenticationScheme;
+    return reader.readEnum(3) as AuthenticationScheme;
 }
 export function writeAuthenticationScheme(writer: WireWriter, value: AuthenticationScheme): void {
     writer.writeEnum(value);
