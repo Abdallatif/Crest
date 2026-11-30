@@ -38,7 +38,7 @@ internal sealed record PageTurn(ChangeFeed Changes, Action<Engine, EngineCommand
 /// changes the pages through the state and rules kept here. A page's report
 /// is stamped with the core's `clock`, and a visit it records takes its
 /// identity from `ids`.
-internal sealed class Pages(Device device, Engines engines, IClock clock, IIdSource ids) {
+internal sealed partial class Pages(Device device, Engines engines, IClock clock, IIdSource ids) {
     #region Static Variables
 
     /// The most restore states the core holds; past it, the oldest goes.
@@ -272,12 +272,17 @@ internal sealed class Pages(Device device, Engines engines, IClock clock, IIdSou
     /// The live state of the page that shows `tabId` of a workspace in
     /// `windowId`, or in another window of the workspace when that window
     /// hosts none, or null when no page shows the tab.
-    public PageLiveState? Showing(Guid workspaceId, Guid windowId, Guid tabId) {
-        PageLiveState? elsewhere = null;
+    public PageLiveState? Showing(Guid workspaceId, Guid windowId, Guid tabId) => PageShowing(workspaceId, windowId, tabId)?.Live;
+
+    /// The hosted page that shows `tabId` of a workspace in `windowId`, or in
+    /// another window of the workspace when that window hosts none, or null
+    /// when no page shows the tab.
+    internal Page? PageShowing(Guid workspaceId, Guid windowId, Guid tabId) {
+        Page? elsewhere = null;
         foreach (var page in open.Values) {
             if (page.WorkspaceId != workspaceId || page.TabId != tabId || !page.Phase.HoldsEnginePage) continue;
-            if (page.WindowId == windowId) return page.Live;
-            elsewhere ??= page.Live;
+            if (page.WindowId == windowId) return page;
+            elsewhere ??= page;
         }
         return elsewhere;
     }
@@ -381,6 +386,7 @@ internal sealed class Pages(Device device, Engines engines, IClock clock, IIdSou
     /// Forgets what a tab kept once the tab is gone from its Space, closed or
     /// archived, or its Space is gone or being deleted.
     public void PruneRestoreStates() {
+        PrunePaletteLoads();
         foreach (var (key, kept) in restoreStates.ToArray())
             if (Held(key.WorkspaceId, kept.SpaceId, key.TabId) is null) Forget(key);
         foreach (var (key, kept) in histories.ToArray())
@@ -552,7 +558,10 @@ internal sealed class Pages(Device device, Engines engines, IClock clock, IIdSou
         || !(device.Platform.SharesPagesAcrossWindows && workspace.Kind.SharesPagesAcrossWindows);
 
     /// The core hosts `page` from now on.
-    internal void Add(Page page) => open[page.Id] = page;
+    internal void Add(Page page) {
+        page.PublishesSiteControlDocument = device.Platform.PublishesSiteControlDocuments;
+        open[page.Id] = page;
+    }
 
     /// The core no longer hosts the page `pageId` names, which it answers, or
     /// null when it hosted no such page.

@@ -62,7 +62,18 @@ internal sealed class Page {
 
     public PagePhase Phase { get; private set; } = PagePhase.Opening;
 
-    public PageState State => new(Id, WorkspaceId, SpaceId, TabId, Engine.Kind, Phase, Live);
+    public PageState State {
+        get {
+            var live = Live;
+            var siteControl = PublishesSiteControlDocument ? new SiteControlDocument(
+                WindowId: WindowId, Revision: SiteControlRevision, Origin: SiteControlOrigin,
+                WithoutCertificate: SiteConnection(security: live.Security, origin: SiteControlOrigin, hasCertificate: false),
+                WithCertificate: SiteConnection(security: live.Security, origin: SiteControlOrigin, hasCertificate: true),
+                IsErrorPage: SiteControlShowsError, ListingExtensionId: SiteControlListingExtensionId)
+                : null;
+            return new(Id, WorkspaceId, SpaceId, TabId, Engine.Kind, Phase, live, SiteControlDocument: siteControl);
+        }
+    }
 
     /// What rules and views read of the page now: what its engine last showed,
     /// how secure its document's connection is, judged from what the engine
@@ -73,7 +84,7 @@ internal sealed class Page {
     public PageLiveState Live => new(shown.Url, shown.PendingUrl, shown.Title, shown.IsLoading,
         History.CanGoBack || failure is { ReplacedDocument: false } && shown.Url is not null || OpenerTabId is not null,
         History.CanGoForward,
-        PageSecurity.Judging(shown.Security, shown.Url), failure, shown.Media);
+        PageSecurity.Judging(shown.Security, shown.Url), failure, shown.Media) { DisplayedAddress = displayedAddress };
 
     /// The page's back and forward history across the engines it moved
     /// through, as their reports and the page's moves left it.
@@ -85,6 +96,10 @@ internal sealed class Page {
     /// What the page's engine last reported it shows, with the address the
     /// core asked it to load since.
     private PageSnapshot shown = PageSnapshot.Blank;
+
+    /// What each state the page makes read last for the address it shows, so
+    /// a title, load or media change parses no address again.
+    private readonly DisplayedAddress displayedAddress = new();
 
     /// Why the page's latest navigation failed, until another commits a new
     /// document or the page is asked to load or leave the failure.
@@ -102,10 +117,55 @@ internal sealed class Page {
     /// The address of the page the document shows, as it last committed or
     /// was recorded.
     private string? documentUrl;
+    private SiteOrigin? documentOrigin;
+
+    /// The extension named by the last committed address, including same-document moves.
+    private string? siteControlListingExtensionId;
+
+    /// The Windows panel's identity includes failures that replaced the document.
+    private long siteControlRevision;
+
+    /// Whether the current document has committed but its engine has yet to report a snapshot.
+    private bool awaitsSiteControlSnapshot;
+
+    /// Whether the committed page is a replacement error document for Site Controls.
+    internal bool SiteControlShowsError { get; private set; }
+
+    /// The Windows action fence advances independently of the browsing document count.
+    internal long SiteControlRevision => PublishesSiteControlDocument ? siteControlRevision : Documents;
+
+    /// An error document never inherits the previous site's address or authority.
+    internal string? SiteControlAddress => SiteControlShowsError ? null : DocumentAddress;
+
+    /// The current listing ID both the offer and the platform's pre-dispatch check read.
+    internal string? SiteControlListingExtensionId => SiteControlAddress is { } address
+        ? PublishesSiteControlDocument ? siteControlListingExtensionId : new StoreListingExtension(Address: address).Recognize()
+        : null;
+
+    /// The origin of the document the panel can act on.
+    internal SiteOrigin? SiteControlOrigin => SiteControlAddress is { } address
+        ? PublishesSiteControlDocument ? documentOrigin : new WebAddress(address).Origin
+        : null;
+
+    /// Waits for the error page's own title instead of borrowing the previous one.
+    internal string SiteControlTitle => SiteControlShowsError && !shown.Security.ErrorPage ? "" : shown.Title;
+
+    /// Whether the platform consumes the live document and origin as an action fence.
+    internal bool PublishesSiteControlDocument { get; set; }
 
     /// The address of the page the document shows, or null before one
     /// committed.
-    public string? DocumentAddress => documentUrl;
+    public string? DocumentAddress {
+        get => documentUrl;
+        private set {
+            if (documentUrl == value) return;
+            documentUrl = value;
+            if (PublishesSiteControlDocument) {
+                documentOrigin = value is null ? null : new WebAddress(value).Origin;
+                siteControlListingExtensionId = value is null ? null : new StoreListingExtension(Address: value).Recognize();
+            }
+        }
+    }
 
     /// Whether the page has loaded nothing yet: its engine is still creating
     /// it, or created it and it neither shows a document nor heads to one.
@@ -229,7 +289,8 @@ internal sealed class Page {
         rehostedEntry = entry;
         shown = PageSnapshot.Blank with { PendingUrl = address };
         failure = null;
-        documentUrl = null;
+        DocumentAddress = null;
+        SiteControlShowsError = false;
         isRecorded = false;
         record = null;
         Icon = null;
@@ -263,6 +324,16 @@ internal sealed class Page {
 
     #region Actions - Navigation
 
+    /// Gives Site Controls the snapshot's security only when it describes the committed document and origin.
+    internal SiteConnectionReading SiteConnection(PageSecurity security, SiteOrigin? origin, bool hasCertificate) {
+        if (awaitsSiteControlSnapshot || SiteControlShowsError)
+            return SiteConnectionReading.Classify(security: null, origin: origin, hasCertificate: false);
+        var snapshotDescribesOrigin = shown.Url == DocumentAddress
+            || (shown.Url is { } address ? new WebAddress(address).Origin : null) == origin;
+        return SiteConnectionReading.Classify(security: snapshotDescribesOrigin ? security : null,
+            origin: origin, hasCertificate: hasCertificate);
+    }
+
     /// A navigation took effect at `url`. A new document begins a record of
     /// its own, without the icon of the one it replaced. A move within the
     /// document begins one only when it reaches another page: a fragment is
@@ -273,9 +344,14 @@ internal sealed class Page {
             httpFallback = null;
             stoppedUnseen = null;
             Documents++;
+            if (PublishesSiteControlDocument) {
+                siteControlRevision++;
+                SiteControlShowsError = false;
+                awaitsSiteControlSnapshot = true;
+            }
         }
         if (sameDocument && documentUrl is { } shown && new WebAddress(shown).IsSamePage(new WebAddress(url))) return;
-        documentUrl = url;
+        DocumentAddress = url;
         isRecorded = false;
         record = null;
         if (!sameDocument) Icon = null;
@@ -287,7 +363,7 @@ internal sealed class Page {
     public bool Finish(string url, string title, DateTimeOffset now) {
         crashes = 0;
         if (isRecorded) return false;
-        documentUrl = url;
+        DocumentAddress = url;
         isRecorded = true;
         record = (title, now, 0);
         return true;
@@ -318,6 +394,13 @@ internal sealed class Page {
         failure = reason;
         httpFallback = null;
         shown = shown with { PendingUrl = null };
+    }
+
+    /// Invalidates Windows Site Controls when an error replaces its document.
+    internal void NoteSiteControlFailure(PageFailure reason) {
+        if (!PublishesSiteControlDocument || !reason.ReplacedDocument) return;
+        siteControlRevision++;
+        SiteControlShowsError = true;
     }
 
     /// The page is asked to load `url`, and shows it heading there at once.
@@ -393,7 +476,11 @@ internal sealed class Page {
     }
 
     /// The engine reported what the page shows now.
-    public void Show(PageSnapshot snapshot) => shown = snapshot;
+    public void Show(PageSnapshot snapshot) {
+        shown = snapshot;
+        // The binding delivers snapshots and commits in order.
+        awaitsSiteControlSnapshot = false;
+    }
 
     /// The engine reported an icon for the document. Answers whether its tab
     /// may wear it now: the page has a tab and the document is recorded, so
@@ -436,7 +523,9 @@ internal sealed class Page {
     private bool Stopped(string domain, long code) {
         crashes++;
         if (ProcessRecoveryAction.For(crashes).Reloads) return true;
-        failure = new PageFailure(NavigationError.WebContentProcessStopped, shown.Url, ReplacedDocument: true, domain, code);
+        var reason = new PageFailure(NavigationError.WebContentProcessStopped, shown.Url, ReplacedDocument: true, domain, code);
+        failure = reason;
+        NoteSiteControlFailure(reason);
         shown = shown with { PendingUrl = null, IsLoading = false };
         return false;
     }
