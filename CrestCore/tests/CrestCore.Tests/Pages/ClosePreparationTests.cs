@@ -32,6 +32,82 @@ public sealed partial class BrowserContractsTests {
     }
 
     [Fact]
+    public void CancelingAWindowQuitDoesNotLetAnOldEngineReplyApproveTheNextQuit() {
+        var (app, engine, _, page, _, window, _, _) = LivePage();
+        using var disposal = app;
+        app.Send(new PrepareToQuit(window));
+        Assert.Equal([new CloseReady(window, Allowed: false)], app.Send(new CancelQuitPreparation(window)));
+        Assert.Equal(new ClosePreparationUnderway(window), Refusal(app, new PrepareToQuit(window)));
+        app.Report(engine, new BeforeUnloadAnswered(page, Proceeds: true));
+        Assert.Empty(app.Drain());
+
+        app.Send(new PrepareToQuit(window));
+        app.Report(engine, new BeforeUnloadAnswered(page, Proceeds: true));
+        Assert.Equal([new CloseReady(window, Allowed: true)], app.Drain());
+    }
+
+    /// Where questions are answered only through windows, as on Windows,
+    /// whether to quit with downloads in progress is the device's question:
+    /// a bare answer is refused, and any open window answers it.
+    [Fact]
+    public void AWindowAnswersWhetherToQuitWithDownloadsWhereOnlyWindowsAnswer() {
+        var fixture = SavedSession();
+        using var app = new CrestApp(new AppConfiguration(null, DevicePlatform.Windows));
+        var binding = new RecordingEngine();
+        var engine = app.RegisterEngine(new EngineRegistration(EngineKind.Chromium, EngineCapability.All, IsDefault: true), binding.Run);
+        var workspace = TestWorkspaces.Open(app, fixture.Document["session"]!);
+        var window = Guid.NewGuid();
+        app.Send(new OpenWindow(window, workspace, Saved: false, null, null, [], RestoresTabs: true));
+        var page = Guid.NewGuid();
+        app.Send(new OpenPage(page, workspace, fixture.Space, fixture.Tab, window));
+        app.Report(engine, new PageCreated(page));
+        app.Report(engine, new EngineDownloadChanged(Transfer(ProfileOf(app, workspace, fixture.Space), page,
+            EngineDownloadState.Downloading)));
+        app.Drain();
+
+        var request = Guid.NewGuid();
+        app.Send(new PrepareToQuit(request));
+        app.Report(engine, new BeforeUnloadAnswered(page, Proceeds: true));
+        var asked = Assert.Single(app.Drain().OfType<QuitWithDownloadsAsked>());
+
+        Assert.Equal(new PromptAnswerNeedsWindow(asked.PromptId),
+            Refusal(app, new AnswerQuitWithDownloads(asked.PromptId, Quits: false)));
+        var answered = app.Send(new AnswerWindowPrompt(window, new AnswerQuitWithDownloads(asked.PromptId, Quits: false)));
+        Assert.Contains(new CloseReady(request, Allowed: false), answered);
+    }
+
+    [Fact]
+    public void TabCloseAndClearWaitForPermissionAndOfferUndoOnlyAfterClearing() {
+        var fixture = SavedSession();
+        using var app = new CrestApp(new AppConfiguration(null, DevicePlatform.Windows));
+        var binding = new RecordingEngine();
+        var engine = app.RegisterEngine(new EngineRegistration(EngineKind.Chromium, EngineCapability.All, IsDefault: true), binding.Run);
+        var workspace = TestWorkspaces.Open(app, fixture.Document["session"]!);
+        var window = Guid.NewGuid();
+        app.Send(new OpenWindow(window, workspace, Saved: false, null, null, [], RestoresTabs: true));
+        var tab = Guid.NewGuid();
+        var page = Guid.NewGuid();
+        app.Send(new OpenTab(workspace, window, fixture.Space, tab, new TabContent("https://example.test/", null, null),
+            TabPlacement.Current, AfterTabId: null, Shows: true, PlacesAsNewTab: false, SavesInSavedFolder: false));
+        app.Send(new OpenPage(page, workspace, fixture.Space, tab, window));
+        app.Report(engine, new PageCreated(page));
+        app.Drain();
+
+        app.Send(new CloseTab(workspace, window, fixture.Space, tab));
+        Assert.Equal(new CheckBeforeUnload(page), binding.Commands[^1]);
+        app.Report(engine, new BeforeUnloadAnswered(page, Proceeds: false));
+        app.Drain();
+        Assert.Contains(app.Workspace(workspace).Current.KnownSpace(fixture.Space).Tabs, item => item.Id == tab);
+
+        var clear = Guid.NewGuid();
+        Assert.Empty(PlatformActionsIn(app.Send(new ClearCurrentTabs(workspace, window, fixture.Space, clear))));
+        Assert.Equal(new CheckBeforeUnload(page), binding.Commands[^1]);
+        app.Report(engine, new BeforeUnloadAnswered(page, Proceeds: true));
+        Assert.Contains(new OfferClearUndo(fixture.Space, clear), PlatformActionsIn(app.Drain()));
+        Assert.DoesNotContain(app.Workspace(workspace).Current.KnownSpace(fixture.Space).Tabs, item => item.Id == tab);
+    }
+
+    [Fact]
     public void ClosingAWindowAsksOnlyThePagesThatGoWithIt() {
         var session = TwoSpaceSession();
         var (app, engine, binding, workspace, window) = PageHost(session);

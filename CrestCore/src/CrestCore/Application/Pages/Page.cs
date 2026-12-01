@@ -44,6 +44,14 @@ internal sealed class Page {
     /// How the page presents while it has no tab, as it opened.
     public TransientPresentation? Transient { get; }
 
+    /// The desktop shell's handoff for this page, while the Quick Window
+    /// owns it or is waiting for it. Shared read models handle adoption directly.
+    internal OfferedWindowHandoff? WindowHandoff { get; set; }
+    internal Guid? QuickWindowFrameId { get; set; }
+    internal DateTimeOffset? QuickWindowPromotionDeadline { get; set; }
+    internal bool HasQuickWindowFrame => WindowHandoff is not null || QuickWindowFrameId is not null;
+    internal Guid NativeWindowId => QuickWindowFrameId ?? WindowId;
+
     /// Whether another page opened this one: a script's window, a link to a
     /// new tab or window, a link the person followed into a new tab, Peek or
     /// split, or an extension's tab or window, whose opener is the extension.
@@ -220,7 +228,8 @@ internal sealed class Page {
     /// Why the page moved to another engine, each reason once.
     private readonly HashSet<RehostReason> movedFor = [];
 
-    /// The document already offered a protected-media fallback, if any.
+    /// The document that already handled a protected-media capability probe,
+    /// either by preparing an engine fallback or by reporting it unplayable.
     private long? protectedMediaAttempt;
 
 
@@ -298,9 +307,10 @@ internal sealed class Page {
         stoppedUnseen = null;
     }
 
-    /// Attempts fallback once per document, so repeated capability probes
-    /// never repeat a canceled before-unload prompt.
-    public bool TryProtectedMediaFallback() {
+    /// Records the current document's protected-media probe once per document,
+    /// so repeated capability probes never repeat a canceled before-unload
+    /// prompt or an unplayable-media notice.
+    public bool TryProtectedMediaAttempt() {
         if (protectedMediaAttempt == Documents) return false;
         protectedMediaAttempt = Documents;
         return true;

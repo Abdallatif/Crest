@@ -43,9 +43,10 @@ public sealed record OfferedPageAdopted(Guid PageId, Guid WorkspaceId, Guid Wind
 /// its engine opened by itself, as the Quick Window page `PageId` names, in
 /// `SpaceId` of the workspace `WorkspaceId`, heading to `Url`, hosted by the
 /// window `WindowId` names, its opener's. The window that shows the opener
-/// now shows the page in a Quick Window of its own.
+/// now shows the page in a Quick Window of its own. A desktop shell that
+/// tracks the handoff names the destination frame once it holds the page.
 public sealed record OfferedWindowAdopted(Guid PageId, Guid SourcePageId, Guid WorkspaceId, Guid WindowId, Guid SpaceId,
-    string Url) : Change;
+    string Url, bool SourceIsQuickWindow = false, Guid? ShellWindowId = null) : Change;
 
 /// A page moved to another owner, or its engine created, failed or closed it.
 public sealed record PageChanged(PageState Page) : Change;
@@ -75,6 +76,11 @@ public sealed record PageRemoved(Guid PageId) : Change;
 /// its next page restores what this one showed. The page is gone, as
 /// `PageRemoved` also says.
 public sealed record PageUnloaded(Guid PageId, Guid WorkspaceId, Guid TabId) : Change;
+
+/// A live, shown page asked for a protected-media key system `KeySystem` that
+/// no registered engine on this device can play. Published at most once per
+/// document.
+public sealed record ProtectedMediaUnplayable(Guid PageId, KeySystem KeySystem) : Change;
 
 /// The profile `ProfileId` keeps `Factor` as `Host`'s zoom, or no zoom of its
 /// own when null, so the host follows the device's default. Every page of the

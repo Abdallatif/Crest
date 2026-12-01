@@ -5,7 +5,6 @@ import {
     type AppConfiguration,
     CatchUp,
     type Change,
-    CloseWindow,
     DevicePlatform,
     EngineCapability,
     EngineKind,
@@ -18,10 +17,9 @@ import {
     LaunchWindows,
     LookTiles,
     NativeView,
+    OpenPrivateWindowWorkspace,
     OpenWindow,
     OpenWorkspace,
-    ReleasePage,
-    RememberWindowsForLaunch,
     RestoreSearchCatalog,
     ShowStartPage,
     SiteContentBlockingChanged,
@@ -35,6 +33,7 @@ import {
     DevSocketTransport,
     type EngineBindingHandler,
     type RegisteredEngine,
+    type ShellHello,
     ShellTransport,
 } from "@crest/core-client";
 
@@ -51,12 +50,17 @@ import type { ExtensionSnapshotFixture } from "./dev-engine/ExtensionSnapshotFix
 import { FilterListUpdater } from "./FilterListUpdater";
 import { PracticeSession } from "./guide/PracticeSession.svelte";
 import { LaunchSessionRejection } from "./LaunchSessionRejection";
+import { QuickWindowRequest } from "./quick-window/QuickWindowRequest";
+import { SessionStartupFailure } from "./recovery/SessionStartupFailure";
 import { type CoreConnection, type HeldLaunch, Session } from "./Session";
 import { SettingsDestinations } from "./settings/SettingsDestinations";
+import { QuitPreparation } from "./shell/QuitPreparation";
 import { FaviconColorReader } from "./shell/Sidebar/FaviconColorReader";
 import { SpacePaints } from "./spaces/SpacePaints.svelte";
 import { TouchpadPhases } from "./spaces/TouchpadPhases";
 import { SoftwareUpdates } from "./updates/SoftwareUpdates.svelte";
+import { WindowClosing } from "./WindowClosing";
+import { WindowRole } from "./WindowRole";
 
 /**
  * Starts the core and opens this window onto a workspace. Inside Crest's
@@ -112,6 +116,8 @@ export class BrowserBoot {
 
     /** The development bridge named by the page. */
     private readonly bridgeUrl: string;
+    private readonly closing = { current: false };
+    private startupPrivateCore: CrestCore | null = null;
 
     /** The interface runs on Windows, whose keys and rules the core keeps apart from the Mac's. */
     private readonly configuration: AppConfiguration = {
@@ -149,6 +155,31 @@ export class BrowserBoot {
                 ? new ComparisonGuests()
                 : null;
         const shell = !guests && ShellTransport.available() ? new ShellTransport() : null;
+        const hello = (await shell?.hello()) ?? null;
+        const quick = QuickWindowRequest.read(hello?.quick ?? null);
+        if (shell && hello && !hello.kind.isInWindowStack)
+            shell.onCloseRequested = () => void this.closeTransientFrame(shell, hello);
+        try {
+            return await this.startSession(guests, shell, hello, quick);
+        } catch (error) {
+            if (shell && hello && !hello.kind.isInWindowStack) await this.closeTransientFrame(shell, hello);
+            if (shell && error instanceof SessionStartupFailure) shell.onCloseRequested = () => void shell.close();
+            throw error;
+        }
+    }
+
+    private async closeTransientFrame(shell: ShellTransport, hello: ShellHello): Promise<void> {
+        if (this.closing.current) return;
+        this.closing.current = true;
+        await WindowClosing.endPrivateBrowsing(shell, this.startupPrivateCore, hello.window.toLowerCase());
+    }
+
+    private async startSession(
+        guests: ComparisonGuests | null,
+        shell: ShellTransport | null,
+        hello: ShellHello | null,
+        quick: QuickWindowRequest | null,
+    ): Promise<Session> {
         let core: CrestCore;
         let bridge: DevSocketTransport | null = null;
         let engine: DevEngine | null = null;
@@ -157,29 +188,45 @@ export class BrowserBoot {
         let windowId: string;
         let workspaceKind = WorkspaceKind.practice;
         let launches = false;
-        if (shell) {
-            const hello = await shell.hello();
+        let role = WindowRole.browser;
+        let opens: readonly string[] = [];
+        let shellWindowId: string;
+        if (shell && hello) {
             windowId = hello.window.toLowerCase();
-            launches = hello.launch ?? false;
+            shellWindowId = windowId;
+            role = WindowRole.of(hello.kind);
+            launches = role.isInWindowStack && (hello.launch ?? false);
+            opens = hello.opens;
+            // A Quick Window opens its pages as the browser window it opens beside.
+            if (!role.opensCoreWindow) {
+                if (!quick) throw new Error("The shell opened a Quick Window with nothing to show.");
+                windowId = quick.windowId;
+            }
             // A touchpad's swipes between Spaces follow its own phases where the engine sends them.
             if (hello.wheelPhases) {
                 TouchpadPhases.shared.available = true;
                 shell.onWheel = (wheel) => TouchpadPhases.shared.emit(wheel);
             }
             // The core keeps the session in the engine's own profile folder, apart
-            // from Chromium's profiles.
-            core = await CrestCore.start(shell, {
-                ...this.configuration,
-                storageDirectory: `${hello.userData}\\Crest`,
-            });
+            // from Chromium's profiles. A session it can't open stops the launch
+            // at the recovery view, as the Mac's does.
+            const configuration = { ...this.configuration, storageDirectory: `${hello.userData}\\Crest` };
+            try {
+                core = await CrestCore.start(shell, configuration);
+            } catch (error: unknown) {
+                throw SessionStartupFailure.of(error, shell, configuration);
+            }
             await core.registerNativeEngine({
                 kind: EngineKind.chromium,
                 capabilities: BrowserBoot.chromiumCapabilities,
                 isDefault: true,
             });
-            workspaceKind = WorkspaceKind.persistent;
+            this.requireOpenFrame();
+            workspaceKind = role.workspaceKind;
+            if (workspaceKind.isPrivate) this.startupPrivateCore = core;
         } else {
             windowId = crypto.randomUUID();
+            shellWindowId = windowId;
             bridge = new DevSocketTransport(this.bridgeUrl);
             let binding: EngineBindingHandler = guests ?? (engine = new DevEngine());
             const address = new URLSearchParams(location.search);
@@ -247,9 +294,13 @@ export class BrowserBoot {
                 binding,
             );
         }
-        const { changes: opened, created } = await (development?.open(core) ?? this.openWorkspace(core, workspaceKind));
+        const { changes: opened, created } = await (this.startupPrivateCore
+            ? core.send(OpenPrivateWindowWorkspace({ windowId })).then((changes) => ({ changes, created: false }))
+            : (development?.open(core) ?? this.openWorkspace(core, workspaceKind)));
         const workspace = new OpenedWorkspace().firstIn(opened);
         if (!workspace) throw new Error(WindowChromeLabel.workspaceNotOpened.text);
+        // A Quick Window browses the workspace of the page it came from.
+        const workspaceId = quick?.workspaceId ?? workspace.workspaceId;
         // Only a session this launch had to create meets first-run Setup: Windows
         // had no Setup before, so a session it already kept counts as set up. The
         // core adopts this once for the device, and keeps what Setup decides after.
@@ -298,35 +349,46 @@ export class BrowserBoot {
             windowId = held.plan.startupWindowId;
             setup.current = held;
         }
-        if (!setup.current) {
-            // Crest's own windows are saved windows, which the next launch reopens as
-            // they were; a development window starts afresh.
+        if (shell && role.opensCoreWindow)
+            await QuitPreparation.cancelInterrupted(core, shell, windowId).catch(() => undefined);
+        this.requireOpenFrame();
+        if (!setup.current && role.opensCoreWindow) {
+            // Crest's own browser windows are saved windows, which the next launch
+            // reopens as they were; the private window and a development window
+            // start afresh and are never remembered.
+            const saved = shell !== null && role.savesWindow;
             await core.send(
                 OpenWindow({
                     windowId,
-                    workspaceId: workspace.workspaceId,
-                    saved: shell !== null,
+                    workspaceId,
+                    saved,
                     copyingWindowId: null,
                     showingSpaceId: null,
                     showingTabs: [],
-                    restoresTabs: shell !== null,
+                    restoresTabs: saved,
                 }),
             );
             const comparison =
                 !shell &&
                 (import.meta.env.DEV || this.isComparisonBuild) &&
                 new URLSearchParams(location.search).has("compare");
-            if (shell && launches) await this.presentLaunchChoice(core, workspace.workspaceId, windowId);
+            if (shell && launches) await this.presentLaunchChoice(core, workspaceId, windowId);
+            // Private browsing opens on a Start Page, as the Mac's private window does.
+            if (
+                shell &&
+                role.startsOnStartPage &&
+                !core.state.windows.get(windowId)?.shownTabs.some((tab) => tab.tabId)
+            )
+                await this.showStartPage(core, workspaceId, windowId);
             if (comparison) {
-                const practice = core.state.workspaces.get(workspace.workspaceId);
+                const practice = core.state.workspaces.get(workspaceId);
                 const first = practice?.order[0];
                 if (first) PracticeSession.registerTabs(practice?.spaces.get(first));
-                await this.showStartPage(core, workspace.workspaceId, windowId);
+                await this.showStartPage(core, workspaceId, windowId);
             }
         }
-        const closing = { current: false };
-        if (shell) {
-            this.closesThroughCore(core, shell, windowId, closing, setup);
+        this.requireOpenFrame();
+        if (shell && role.isInWindowStack) {
             // Crest's Chromium downloads the filter lists, as the Mac app does.
             FilterListUpdater.start(core, shell);
             // An installed Crest updates itself; the launch's window checks on schedule.
@@ -336,7 +398,7 @@ export class BrowserBoot {
         const standIn = engine?.shellStandIn;
         if (standIn) void SoftwareUpdates.shared.start(standIn, standIn.coreForUpdates(core), false);
         // A window that dims Space colors in the dark draws its first frame with the dimmed paints in.
-        const paints = new SpacePaints({ core, shell, appearance, workspaceId: workspace.workspaceId });
+        const paints = new SpacePaints({ core, shell, appearance, workspaceId });
         await paints.whenReady();
         if (guests) bridge?.comparisonReady();
         const address = new URLSearchParams(location.search);
@@ -357,12 +419,17 @@ export class BrowserBoot {
             get shell(): ShellTransport | null {
                 return shell ?? (setup.current ? null : (snapshotShell?.transport ?? null));
             },
-            workspaceId: workspace.workspaceId,
+            workspaceId,
             windowId,
-            closing,
+            role,
+            shellWindowId,
+            quick,
+            opens,
+            closing: this.closing,
             setup,
             catalogs,
         });
+        if (shell) role.hearClose(new WindowClosing(session, shell));
         if (setup.current || this.restoresSettings(session)) await session.catalogs;
         if (engine && address.has("sessionSnapshotFixture")) {
             const { SessionSnapshotFixture } = await import("./dev-engine/SessionSnapshotFixture");
@@ -377,6 +444,10 @@ export class BrowserBoot {
             engine.pageLifecycleSnapshot = PageLifecycleSnapshotFixture.install(session, registeredEngine);
         }
         return session;
+    }
+
+    private requireOpenFrame(): void {
+        if (this.closing.current) throw new Error("The window closed during startup.");
     }
 
     private restoresSettings(session: Session): boolean {
@@ -400,7 +471,7 @@ export class BrowserBoot {
 
     // #endregion
 
-    // #region Actions - Window launch and close
+    // #region Actions - Window launch
 
     /**
      * Opens the windows a launch held for Setup once Setup has finished: this
@@ -478,51 +549,6 @@ export class BrowserBoot {
         for (const id of plan.windowIds) {
             if (id !== plan.startupWindowId) await shell.reopenWindow(id);
         }
-    }
-
-    /**
-     * However this window is asked to close, the core hears first. The window's
-     * pages go for good, as a closing Mac window lets its tabs' pages go, so the
-     * engine never closes them by itself, which would close their tabs. Then the
-     * last window remembers every saved window for the next launch, as quitting
-     * the Mac app does, and any other window closes for good. The window goes
-     * either way.
-     */
-    private closesThroughCore(
-        core: CrestCore,
-        shell: ShellTransport,
-        windowId: string,
-        closing: { current: boolean },
-        setup: { current: HeldLaunch | null },
-    ): void {
-        shell.onCloseRequested = (last, stack, pages) => {
-            closing.current = true;
-            // A window still showing Setup has opened nothing for the core to close;
-            // the unfinished draft starts over at the next launch, as on the Mac.
-            if (setup.current) {
-                void shell.window("close");
-                return;
-            }
-            void this.releaseWindow(core, windowId, last, stack, pages)
-                .catch(() => undefined)
-                .finally(() => void shell.window("close"));
-        };
-    }
-
-    /** Releases the closing window’s pages and tells the core what to remember for the next launch. */
-    private async releaseWindow(
-        core: CrestCore,
-        windowId: string,
-        last: boolean,
-        stack: readonly string[],
-        pages: readonly string[],
-    ): Promise<void> {
-        for (const pageId of pages) await core.send(ReleasePage({ pageId: pageId.toLowerCase(), keepsState: false }));
-        await core.send(
-            last
-                ? RememberWindowsForLaunch({ windowIds: stack.map((id) => id.toLowerCase()) })
-                : CloseWindow({ windowId }),
-        );
     }
 
     // #endregion

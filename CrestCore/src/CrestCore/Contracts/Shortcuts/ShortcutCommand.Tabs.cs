@@ -40,8 +40,12 @@ public sealed partial class ShortcutCommand {
         ShortcutSection.Tabs, title: "Clear Other Tabs", symbol: "sparkles",
         shortcuts: Everywhere(Character("k", Command | Shift)), searchTerms: "clean archive unpinned open tabs",
         perform: run => {
-            if (run.WindowId is { } windowId && run.ShownSpace is { } space)
-                run.TryCommit(new ClearCurrentTabs(run.WorkspaceId, windowId, space.Id, run.NextId(), KeepsShownTab: true));
+            if (run.WindowId is { } windowId && run.ShownSpace is { } space) {
+                var clearId = run.NextId();
+                if (run.TryCommit(new ClearCurrentTabs(run.WorkspaceId, windowId, space.Id, clearId, KeepsShownTab: true))
+                    && !run.App.Device.Platform.Tabs.PreparesTabDismissal)
+                    run.Request(new OfferClearUndo(space.Id, clearId));
+            }
         });
 
     // The Mac gives ⌘E to opening extensions and moves archiving a modifier up.
@@ -209,8 +213,12 @@ public sealed partial class ShortcutCommand {
             new ShortcutDefault(platform, Character("k", Command | Shift | Option), YieldsToOverrides: true))],
         searchTerms: "clean archive unpinned open tabs every current", optionAlternate: true,
         perform: run => {
-            if (run.WindowId is { } windowId && run.ShownSpace is { } space)
-                run.TryCommit(new ClearCurrentTabs(run.WorkspaceId, windowId, space.Id, run.NextId(), KeepsShownTab: false));
+            if (run.WindowId is { } windowId && run.ShownSpace is { } space) {
+                var clearId = run.NextId();
+                if (run.TryCommit(new ClearCurrentTabs(run.WorkspaceId, windowId, space.Id, clearId, KeepsShownTab: false))
+                    && !run.App.Device.Platform.Tabs.PreparesTabDismissal)
+                    run.Request(new OfferClearUndo(space.Id, clearId));
+            }
         });
 
     // A pinned or saved tab that has wandered goes back to its saved address.

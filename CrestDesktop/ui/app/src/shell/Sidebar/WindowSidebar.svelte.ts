@@ -342,12 +342,17 @@ export class WindowSidebar {
     /** Archives the Current tabs from the seam, optionally keeping the shown tab and split. */
     public clearCurrentTabs(spaceId: string, all: boolean): void {
         if (!this.shows(spaceId)) return;
-        void this.session.core.sendQuietly(
+        void this.performClearCurrentTabs(spaceId, all);
+    }
+
+    private async performClearCurrentTabs(spaceId: string, all: boolean): Promise<void> {
+        const clearId = crypto.randomUUID();
+        await this.session.core.sendQuietly(
             ClearCurrentTabs({
                 workspaceId: this.session.workspaceId,
                 windowId: this.session.windowId,
                 spaceId,
-                clearId: crypto.randomUUID(),
+                clearId,
                 keepsShownTab: !all,
             }),
         );

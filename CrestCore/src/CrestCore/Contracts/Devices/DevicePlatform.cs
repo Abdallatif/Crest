@@ -116,7 +116,8 @@ public sealed class DevicePlatform {
             supportsFaviconReturnToSavedUrl: true,
             supportsSplitFocusFollowingPointer: true,
             supportsRecentTabSwitcher: true,
-            keepsSplitProportions: true),
+            keepsSplitProportions: true,
+            preparesTabDismissal: false),
         peek: new PeekRules(
             supportsDraggingLinks: true,
             supportsBackgroundDimming: true,
@@ -131,7 +132,8 @@ public sealed class DevicePlatform {
             supportsSpellChecking: true,
             supportsPictureInPictureWindow: true,
             supportsPerformanceSettings: true,
-            startsAtDefaultZoom: true));
+            startsAtDefaultZoom: true,
+            tracksOfferedWindowHandoffs: false));
 
     /// iPhone and iPad hold on under warning pressure and give back one page
     /// under critical pressure. Beyond that the system reclaims WebKit's page
@@ -243,7 +245,8 @@ public sealed class DevicePlatform {
             supportsFaviconReturnToSavedUrl: false,
             supportsSplitFocusFollowingPointer: false,
             supportsRecentTabSwitcher: false,
-            keepsSplitProportions: true),
+            keepsSplitProportions: true,
+            preparesTabDismissal: false),
         peek: new PeekRules(
             supportsDraggingLinks: false,
             supportsBackgroundDimming: false,
@@ -258,7 +261,8 @@ public sealed class DevicePlatform {
             supportsSpellChecking: false,
             supportsPictureInPictureWindow: false,
             supportsPerformanceSettings: false,
-            startsAtDefaultZoom: true));
+            startsAtDefaultZoom: true,
+            tracksOfferedWindowHandoffs: false));
 
     /// A Windows PC runs Crest's Chromium as the Mac does, so it gives back
     /// pages under pressure as the Mac does and its windows share one set of
@@ -275,9 +279,9 @@ public sealed class DevicePlatform {
         downloadDestinations: [DownloadDestination.Open, DownloadDestination.RevealInExplorer],
         primaryDownloadDestination: DownloadDestination.Open,
         supportsBlankWindows: false,
-        supportsQuickWindows: false,
+        supportsQuickWindows: true,
         supportsSystemShare: false,
-        supportsTabSharing: false,
+        supportsTabSharing: true,
         supportsTabTidying: false,
         supportsMultipleWindows: true,
         supportsSplitView: true,
@@ -292,13 +296,13 @@ public sealed class DevicePlatform {
         supportsMultipleEngines: false,
         supportsHomeScreenShortcuts: false,
         supportsCollapsibleToolbar: false,
-        supportsPrivateWindows: false,
-        supportsLocalFiles: false,
-        supportsElementBlocking: false,
-        supportsPdfExport: false,
-        supportsWebArchiveExport: false,
-        supportsPrinting: false,
-        supportsPageQrCode: false,
+        supportsPrivateWindows: true,
+        supportsLocalFiles: true,
+        supportsElementBlocking: true,
+        supportsPdfExport: true,
+        supportsWebArchiveExport: true,
+        supportsPrinting: true,
+        supportsPageQrCode: true,
         supportsExtensionPopupCycling: false,
         supportsExtensionSidePanels: false,
         supportsShortcutCustomization: true,
@@ -307,10 +311,10 @@ public sealed class DevicePlatform {
         supportsFeatureFlags: true,
         listsSpacesInSettings: true,
         supportsStartingOnNewTab: false,
-        supportsQuitConfirmation: false,
+        supportsQuitConfirmation: true,
         hasCommandKey: false,
         supportsDataPortability: false,
-        supportsEditingSearchProviders: false,
+        supportsEditingSearchProviders: true,
         publishesSiteControlDocuments: true,
         signInScope: _ => PromptLabel.SignInScope,
         listsSystemPermissions: false,
@@ -335,8 +339,8 @@ public sealed class DevicePlatform {
             requiresDestinationFilename: true,
             answersDestinationsAcrossSpaces: true,
             requiresOwningWindowToCancelWhenPrompted: true,
-            asksWhereToSave: false,
-            choosesSpaceFolder: false),
+            asksWhereToSave: true,
+            choosesSpaceFolder: true),
         extensionReviews: new ExtensionReviewRules(
             keepsEnded: true,
             listsAcrossSpaces: true,
@@ -348,13 +352,13 @@ public sealed class DevicePlatform {
             resetsChannelWhenRepackaged: true,
             refusesOlderDisplayedVersion: true),
         appearance: new AppearanceRules(
-            drawsPreview: false,
+            drawsPreview: true,
             offersDesktopWindowChoices: true,
-            drawsTabColorTreatments: false,
-            drawsTabStatusStyles: false,
-            stylesAddressField: false,
+            drawsTabColorTreatments: true,
+            drawsTabStatusStyles: true,
+            stylesAddressField: true,
             offersCopyUrlButton: false,
-            stylesFoldersAndGroups: false,
+            stylesFoldersAndGroups: true,
             changesAppIcon: false),
         sidebar: new SidebarRules(
             supportsCompactFloating: false,
@@ -368,15 +372,16 @@ public sealed class DevicePlatform {
             supportsFaviconReturnToSavedUrl: true,
             supportsSplitFocusFollowingPointer: true,
             supportsRecentTabSwitcher: true,
-            keepsSplitProportions: true),
+            keepsSplitProportions: true,
+            preparesTabDismissal: true),
         peek: new PeekRules(
             supportsDraggingLinks: false,
             supportsBackgroundDimming: true,
             supportsSizing: true,
             supportsSample: true),
         palette: new PaletteRules(
-            supportsPasteAndGo: false,
-            offersQuickWindowOpening: false,
+            supportsPasteAndGo: true,
+            offersQuickWindowOpening: true,
             offersSplitOpening: true,
             offersTabOpeningWithoutSource: true,
             offersExpandedAppearanceSettings: true),
@@ -385,7 +390,8 @@ public sealed class DevicePlatform {
             supportsSpellChecking: false,
             supportsPictureInPictureWindow: false,
             supportsPerformanceSettings: false,
-            startsAtDefaultZoom: false),
+            startsAtDefaultZoom: false,
+            tracksOfferedWindowHandoffs: true),
         verifiesSpaceProtection: true);
 
     public static IReadOnlyList<DevicePlatform> All { get; } = [Desktop, Mobile, Windows];

@@ -46,6 +46,7 @@
 
     import { type SidebarList, TabPlacement } from "@crest/contracts";
 
+    import { BrandColorStyle } from "../../appearance/BrandColorStyle";
     import { Portal } from "../../Portal";
     import { SpaceIdentityIcon } from "../../spaces/SpaceIdentity";
     import SpacePageStrip from "../../spaces/SpacePageStrip.svelte";
@@ -70,6 +71,7 @@
     import { SidebarItem } from "./SidebarItem";
     import { SidebarModel } from "./SidebarModel.svelte";
     import { SidebarPageView } from "./SidebarPageView";
+    import { SidebarRowMotion } from "./SidebarRowMotion.svelte";
     import TabRow from "./TabRow.svelte";
 
     /**
@@ -171,26 +173,34 @@
                     {#if folder}
                         {@const renamesFolder = view.renamedFolder === folder.id}
                         {@const inside = view.rows.insides.get(folder.id)}
-                        <FolderRow
-                            {folder}
-                            tabCount={view.rows.folderCounts.get(folder.id) ?? 0}
-                            expanded={view.rows.expanded.has(folder.id)}
-                            elements={model.owner.elements}
-                            depth={row.depth}
-                            renaming={renamesFolder}
-                            marked={view.marked(SidebarItem.folder(folder.id))}
-                            held={view.held(SidebarItem.folder(folder.id))}
-                            lifted={view.liftedFolders.has(folder.id)}
-                            {insertsBefore}
-                            aimedInto={view.lift?.aim?.folderId === folder.id}
-                            onPress={(event) => model.pressFolder(folder.id, renamesFolder, event)}
-                            onToggle={(event) => model.toggleFolder(folder, event)}
-                            onContextMenu={(event) => model.folderContextMenu(folder.id, event)}
-                            onRenamed={(title) => model.owner.finishRename(title)}
-                        />
-                        {#if inside}
-                            {@render renderList(inside)}
-                        {/if}
+                        <div
+                            class={["folder-section", folder.isGroup && "group"]}
+                            style={SidebarRowMotion.sectionPlacement(row.depth)}
+                            style:--folder-tint={BrandColorStyle.css(folder.displayColor)}
+                        >
+                            <FolderRow
+                                {folder}
+                                tabCount={view.rows.folderCounts.get(folder.id) ?? 0}
+                                hasTabsToClose={model.folderHasTabsToClose(view, folder)}
+                                expanded={view.rows.expanded.has(folder.id)}
+                                elements={model.owner.elements}
+                                depth={row.depth}
+                                renaming={renamesFolder}
+                                marked={view.marked(SidebarItem.folder(folder.id))}
+                                held={view.held(SidebarItem.folder(folder.id))}
+                                lifted={view.liftedFolders.has(folder.id)}
+                                {insertsBefore}
+                                aimedInto={view.lift?.aim?.folderId === folder.id}
+                                onPress={(event) => model.pressFolder(folder.id, renamesFolder, event)}
+                                onToggle={(event) => model.toggleFolder(folder, event)}
+                                onCloseTabs={() => model.closeFolderTabs(view, folder)}
+                                onContextMenu={(event) => model.folderContextMenu(folder.id, event)}
+                                onRenamed={(title) => model.owner.finishRename(title)}
+                            />
+                            {#if inside}
+                                {@render renderList(inside)}
+                            {/if}
+                        </div>
                     {/if}
                 {:else}
                     {@const split = view.splitRow(row)}
@@ -219,6 +229,7 @@
                                 insertsBefore={insertsBefore && !row.kind.groupsTabs}
                                 aimedAround={view.lift?.aim?.tabId === tab.id}
                                 onPress={(event) => model.pressTab(tab.id, renamesTab, event)}
+                                canActivate={(event) => model.activatesRow(event)}
                                 onSelect={(event) => model.activateTab(tab.id, event)}
                                 onClose={() => model.input.close(tab.id)}
                                 onMiddleClick={() => model.middleClickTab(tab)}
@@ -401,7 +412,7 @@
     {#if !practice && showsNavigation}
         <div class="sidebar-toolbar">
             <span class="window-drag"></span>
-            <NavigationButtons {browsing} {page} />
+            <NavigationButtons {browsing} menus={model.menus.presenter} windowId={session.windowId} {page} />
         </div>
     {/if}
     {#if !practice && addressInSidebar && !model.utilities?.surface}
@@ -428,6 +439,8 @@
             appearance={session.appearance}
             paints={session.paints}
             onSelect={(spaceId) => model.selectSpace(spaceId)}
+            onReorder={(spaceIds) => model.reorderSpaces(spaceIds)}
+            onCrestMenu={(spaceId, event) => model.spaceCrestContextMenu(spaceId, event)}
         >
             {#snippet leading()}
                 <ChromeButton symbol={model.dockButtonSymbol} label={model.dockButtonLabel} onClick={onToggleDock} />
@@ -530,6 +543,7 @@
                 insertsBefore={false}
                 aimedAround={false}
                 onPress={(event) => model.pressPreviewRow(tab.id, event)}
+                canActivate={(event) => model.activatesRow(event)}
                 onSelect={(event) => model.activatePreviewRow(tab.id, event)}
                 onClose={() => model.input.close(tab.id)}
                 onMiddleClick={() => model.middleClickTab(tab)}

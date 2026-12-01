@@ -17,6 +17,7 @@ internal sealed class ClosePreparations(Device device, Pages pages, Downloads do
         public Action<bool, ChangeFeed>? Completion { get; } = completion;
         public Guid RequestId { get; } = requestId;
         public bool Quits { get; } = quits;
+        public bool Canceled { get; set; }
         /// The pages still to ask, in order.
         public Queue<Guid> Pending { get; } = new(pageIds);
         /// Each page asked, with how many documents it had shown when asked.
@@ -72,6 +73,48 @@ internal sealed class ClosePreparations(Device device, Pages pages, Downloads do
         if (underway is not null) throw new Rejected(new ClosePreparationUnderway(underway.RequestId));
         underway = new(requestId, quits, closing, completion);
         Advance(changes, issue);
+    }
+
+    internal void CancelQuit(Guid requestId, ChangeFeed changes) {
+        if (underway is not { Quits: true, Canceled: false } preparation || preparation.RequestId != requestId) return;
+        if (preparation.Awaiting is null) {
+            Finish(allowed: false, changes);
+            return;
+        }
+        // Keep the in-flight engine check until it answers. Its reply only
+        // identifies a page and could otherwise be taken for a later quit's.
+        preparation.Canceled = true;
+        changes.Publish(new CloseReady(requestId, Allowed: false));
+    }
+
+    #endregion
+
+    #region Actions - Tabs
+
+    /// Asks about the exact tabs an intent would dismiss. An answer applies
+    /// only while the issuing window and the dismissal's targets still match.
+    internal void DismissTabs(CrestApp app, SessionIntent intent, Guid windowId,
+        Func<NativeSessionAuthority, IEnumerable<Guid>> targets, ChangeFeed changes, Action<ChangeFeed> commit) {
+        var workspace = device.Workspace(intent.WorkspaceId);
+        var tabs = targets(workspace).Distinct().ToArray();
+        var live = pages.DismissiblePagesOfTabs(workspace.WorkspaceId, tabs);
+        if (live.Length == 0) {
+            commit(changes);
+            return;
+        }
+        if (Device.Refusal(workspace, intent, app.Clock.Now, pages) is { } refusal) throw new Rejected(refusal);
+        var tabIds = tabs.ToHashSet();
+        var pageIds = live.ToHashSet();
+        Start(ids.Next(), quits: false, live, changes, app.Issue, (allowed, answer) => {
+            if (!allowed || workspace.IssuingWindow(windowId) is null) return;
+            try {
+                if (!tabIds.SetEquals(targets(workspace)) || !pageIds.SetEquals(pages.DismissiblePagesOfTabs(workspace.WorkspaceId, tabs)))
+                    return;
+                commit(answer);
+            } catch (Rejected) {
+                // The Space or selection no longer permits the dismissal.
+            }
+        });
     }
 
     #endregion
@@ -159,6 +202,10 @@ internal sealed class ClosePreparations(Device device, Pages pages, Downloads do
     /// downloads in progress, once the person answers.
     internal void Advance(ChangeFeed changes, Action<Engine, EngineCommand> issue) {
         var preparation = underway!;
+        if (preparation.Canceled) {
+            Finish(allowed: false, changes);
+            return;
+        }
         while (preparation.Pending.TryDequeue(out var pageId)) {
             if (Asking(pageId) is not { } page) continue;
             preparation.Awaiting = page.Id;
@@ -185,7 +232,7 @@ internal sealed class ClosePreparations(Device device, Pages pages, Downloads do
         if (preparation.Quits && allowed) device.AcceptQuit();
         if (preparation.PromptId is { } prompt) changes.Publish(new PromptSettled(prompt));
         if (preparation.Completion is { } completion) completion(allowed, changes);
-        else changes.Publish(new CloseReady(preparation.RequestId, allowed));
+        else if (!preparation.Canceled) changes.Publish(new CloseReady(preparation.RequestId, allowed));
     }
 
     /// A live page, which its engine can ask.

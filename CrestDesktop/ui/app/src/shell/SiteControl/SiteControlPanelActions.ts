@@ -1,5 +1,6 @@
 import {
     ClearPageSiteData,
+    type CopiedLink,
     ReloadPage,
     type SiteBlockingReading,
     type SiteControlButton,
@@ -11,6 +12,7 @@ import {
 
 import type { Session } from "../../Session";
 import { WindowSettings } from "../../settings/WindowSettings";
+import { WindowClipboard } from "../../WindowClipboard";
 import { WindowNotices } from "../../WindowNotices";
 import { BlockedPopups, type PagePopupNotice } from "../BlockedPopups";
 import { SiteDataAnswers } from "../SiteDataAnswers";
@@ -74,6 +76,11 @@ export class SiteControlPanelActions {
     /** Saves the permission for this notice before the blocked-popup handler asks the engine to open it. */
     public allow(notice: PagePopupNotice): void {
         void BlockedPopups.shared.allow(this.session.core, notice);
+    }
+
+    /** Copies the same core-cleaned link the QR code represents. */
+    public copyLink(link: CopiedLink): void {
+        new WindowClipboard(this.session.shell).copyLinks([link]);
     }
 
     /** Opens the normal native certificate viewer. */
