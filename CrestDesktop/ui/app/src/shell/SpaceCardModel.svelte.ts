@@ -3,10 +3,10 @@ import { untrack } from "svelte";
 import {
     NativeView,
     Navigate,
-    OpenPage,
     PagePhase,
     PagePresentation,
     type PageState,
+    RestoreTabPage,
     type ShortcutBinding,
     type SpaceState,
     type TabState,
@@ -141,6 +141,12 @@ export class SpaceCardModel {
             : null;
     });
 
+    /** Whether the failure takes the place of a document or is drawn over it. */
+    public get failureReplacesPage(): boolean {
+        const failure = this.failure?.failure;
+        return !!failure && (failure.replacedDocument || !this.page?.live.url);
+    }
+
     /** Whether this card should automatically open a page for its unloaded tab. */
     private readonly restoresPage = $derived.by(
         () => !this.source.passive && this.presentation.current === PagePresentation.automaticRestore,
@@ -228,8 +234,9 @@ export class SpaceCardModel {
 
     /** The page id passed to `PageCard`, or null when showing a Start Page, native view, failure, or shared live page. */
     public get pageId(): string | null {
-        if (this.showsNative || this.showsStartPage || this.failure) return null;
+        if (this.showsNative || this.showsStartPage || this.failureReplacesPage) return null;
         const page = this.page;
+        if (!page?.phase.holdsEnginePage) return null;
         if (!this.source.passive) return page?.id ?? null;
         return this.tab?.surface === TabSurface.webPage && page && !this.source.host.livePageIds.has(page.id)
             ? page.id
@@ -318,6 +325,8 @@ export class SpaceCardModel {
         const hasPage = this.hasPage;
         const spaceId = this.spaceId;
         const tabId = this.source.tabId;
+        // A failed handoff releases the transient page, leaving the tab free to restore.
+        if (restores && !hasPage) void this.source.pages;
         void this.source.host.entries;
         untrack(() => {
             const { session, opening, entering, adopting } = this.source.host;
@@ -334,16 +343,15 @@ export class SpaceCardModel {
             opening.add(tabId);
             void session.core
                 .send(
-                    OpenPage({
+                    RestoreTabPage({
                         pageId: crypto.randomUUID(),
                         workspaceId: session.workspaceId,
                         spaceId,
                         tabId,
                         windowId: session.windowId,
-                        transient: null,
-                        openerPageId: null,
                     }),
                 )
+                .catch(() => undefined)
                 .finally(() => opening.delete(tabId));
         });
     }
@@ -374,7 +382,9 @@ export class SpaceCardModel {
             this.showsStartPage &&
             document.activeElement instanceof HTMLEmbedElement
         ) {
-            requestAnimationFrame(ShownPage.focus);
+            requestAnimationFrame(() => {
+                if (document.activeElement instanceof HTMLEmbedElement) ShownPage.focus();
+            });
         }
     }
 

@@ -1,9 +1,9 @@
-import { AppMenu } from "@crest/contracts";
+import { AppMenu, SetupLabel } from "@crest/contracts";
 
 import { SpecialKey } from "../core/SpecialKey";
 import type { Session } from "../Session";
 import { SoftwareUpdates } from "../updates/SoftwareUpdates.svelte";
-import { ChromeButtonPress } from "./ChromeButtonPress";
+import { WindowNotices } from "../WindowNotices";
 import type { CoreMenuPresenter } from "./ContextMenu/CoreMenuPresenter";
 import type { WindowCommandContext } from "./WindowCommandContext";
 import type { WindowEditing } from "./WindowEditing";
@@ -40,9 +40,6 @@ export class WindowAppMenu {
     /** What the button is called, to assistive technologies and in its tooltip: the product's name. */
     public readonly label = "Crest";
 
-    /** The button's press, as the window's other small buttons press in. */
-    public readonly press = new ChromeButtonPress();
-
     // #endregion
 
     // #region Constructors
@@ -64,11 +61,9 @@ export class WindowAppMenu {
     // #region Actions - Opening
 
     /**
-     * The pointer went down on the button, which presses in: the Edit menu
-     * acts on what had the keyboard before the button takes it.
+     * The Edit menu acts on what had the keyboard before the button takes it.
      */
-    public pointerDown(event: PointerEvent & { currentTarget: HTMLButtonElement }): void {
-        this.press.pointerDown(event, false);
+    public pointerDown(): void {
         if (!this.isOpen) this.editing.remember();
     }
 
@@ -80,11 +75,9 @@ export class WindowAppMenu {
     }
 
     /**
-     * A key on the button: Return presses it in, and Down Arrow opens the
-     * menu with its first row highlighted, as a menu button does.
+     * Down Arrow opens the menu with its first row highlighted, as a menu button does.
      */
     public keyDown(event: KeyboardEvent & { currentTarget: HTMLButtonElement }): void {
-        this.press.keyDown(event, false);
         if (!SpecialKey.downArrow.matches(event) || this.isOpen) return;
         event.preventDefault();
         this.editing.remember();
@@ -132,6 +125,8 @@ export class WindowAppMenu {
                     },
                 },
             );
+        } catch {
+            if (!showing.signal.aborted) WindowNotices.shared.postFailure(SetupLabel.unexplained.text);
         } finally {
             if (this.showing === showing) {
                 this.showing = null;

@@ -1,4 +1,11 @@
-import type { PaletteRankedRow, ShortcutBinding, TabState } from "@crest/contracts";
+import {
+    DesignLayout,
+    PaletteLabel,
+    type PaletteRankedRow,
+    type ShortcutBinding,
+    type TabState,
+    TextFormat,
+} from "@crest/contracts";
 
 import type { PaletteInteraction } from "../PaletteInteraction.svelte";
 
@@ -19,12 +26,14 @@ export class PaletteListView {
 
     /** The Mac's command palette dimensions in CSS pixels. */
     public static readonly metrics = {
-        maximumResultAreaHeight: 390,
+        maximumResultAreaHeight: DesignLayout.paletteResultHeight.points,
         minimumResultAreaHeight: 82,
         reservedHeight: 117,
-        fieldHeight: 68,
+        fieldHeight: DesignLayout.paletteFieldHeight.points,
         cardPadding: 24,
-        maximumCardWidth: 720,
+        maximumCardWidth: DesignLayout.paletteWidth.points,
+        minimumInlineWidth: DesignLayout.paletteInlineWidth.points,
+        dividerHeight: DesignLayout.hairline.points,
     };
 
     // #endregion
@@ -37,6 +46,15 @@ export class PaletteListView {
 
     /** The DOM ID of the list controlled by the field. */
     public readonly id: string;
+
+    /** A stable announcement for this query's ranked options. */
+    public get announcement(): string {
+        if (!this.model.hasCurrentFrame) return "";
+        const count = this.model.rows.length;
+        if (count === 0) return PaletteLabel.noResults.text;
+        if (count === 1) return PaletteLabel.oneResult.text;
+        return TextFormat.shared.format(PaletteLabel.resultCount.text, [count]);
+    }
 
     /** The current active descendant, when a current row is selected. */
     public get activeOption(): string | undefined {

@@ -136,6 +136,8 @@ public sealed class SoftwareUpdateTests {
             new(1095, "0.11.95", null)));
         Assert.Equal(1, Choose(UpdateChannel.Development,
             new UpdateCandidate(1099, "0.10.1", null), new(1093, "0.11.93", null)));
+        Assert.Equal(1, Answers.Query(new ChooseUpdateCandidate(DevicePlatform.Windows, UpdateChannel.Development,
+            1090, "0.11.90", [new(1095, "0.11.95", null), new(1093, "0.11.93", null)], SkippedBuild: 1095)).Index);
         Assert.Null(Choose(UpdateChannel.Development, new UpdateCandidate(1090, "0.11.90", null), new(1080, "0.11.95", null)));
         Assert.Null(Choose(UpdateChannel.Development));
     }
@@ -216,6 +218,24 @@ public sealed class SoftwareUpdateTests {
         var other = Channels(UpdateChannel.Stable, UpdateChannel.Stable, UpdateChannel.Experimental);
         Assert.DoesNotContain(UpdateChannel.Experimental, other.Offered);
         Assert.Same(UpdateChannel.Stable, other.Followed);
+    }
+
+    [Fact]
+    public void LinksReleasesToThePagesTheirPlatformAndChannelPublish() {
+        const string root = "https://crestbrowser.com/releases";
+        const string version = "0.11.110";
+        Assert.Equal($"{root}/windows/development/{version}/",
+            Answers.Query(new ReleaseNotesPage(DevicePlatform.Windows, version, UpdateChannel.Development.Name)));
+        Assert.Equal($"{root}/windows/development/{version}/",
+            Answers.Query(new ReleaseNotesPage(DevicePlatform.Windows, version, null)));
+        Assert.Equal($"{root}/mac/development/{version}/",
+            Answers.Query(new ReleaseNotesPage(DevicePlatform.Desktop, version, UpdateChannel.Experimental.Name)));
+        Assert.Equal($"{root}/mac/stable/{version}/",
+            Answers.Query(new ReleaseNotesPage(DevicePlatform.Desktop, version, UpdateChannel.Stable.Name)));
+        Assert.Equal($"{root}/ios/app-store/{version}/",
+            Answers.Query(new ReleaseNotesPage(DevicePlatform.Mobile, version, "app-store")));
+        Assert.Equal($"{root}/ios/testflight/{version}/",
+            Answers.Query(new ReleaseNotesPage(DevicePlatform.Mobile, version, null)));
     }
 
     #endregion

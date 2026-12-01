@@ -1,4 +1,4 @@
-import { ShortcutModifiers } from "@crest/contracts";
+import { ShortcutModifiers, ShortcutSpecialKey } from "@crest/contracts";
 import type { ShellShortcut } from "@crest/core-client";
 
 import { ShortcutKeys } from "../core/ShortcutKeys";
@@ -34,10 +34,26 @@ export class InterfaceShortcut {
         commands.showAppMenu(),
     );
 
+    public static readonly focusNextRegion = new InterfaceShortcut(
+        "focusNextRegion",
+        new ShortcutKeys({ key: ShortcutSpecialKey.f6.name, isSpecialKey: true, modifiers: 0 }),
+        true,
+        (commands) => commands.context.focusRegion(false),
+    );
+
+    public static readonly focusPreviousRegion = new InterfaceShortcut(
+        "focusPreviousRegion",
+        new ShortcutKeys({ key: ShortcutSpecialKey.f6.name, isSpecialKey: true, modifiers: ShortcutModifiers.Shift }),
+        true,
+        (commands) => commands.context.focusRegion(true),
+    );
+
     public static readonly all: readonly InterfaceShortcut[] = [
         InterfaceShortcut.openSettings,
         InterfaceShortcut.closePeek,
         InterfaceShortcut.showAppMenu,
+        InterfaceShortcut.focusNextRegion,
+        InterfaceShortcut.focusPreviousRegion,
     ];
 
     // #endregion

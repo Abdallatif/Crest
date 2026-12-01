@@ -18,6 +18,7 @@ import { BlockedPopups } from "./BlockedPopups";
 import { PageCosmetics } from "./ElementBlocking/PageCosmetics.svelte";
 import { PageExports } from "./PageExports";
 import { PeekPaintMessage } from "./PeekPaintMessage";
+import { PageAddressLoads } from "./Sidebar/PageAddressLoads.svelte";
 import { PageMediaSessions } from "./TabStatus/PageMediaSessions.svelte";
 import { PageTabSharing } from "./TabStatus/PageTabSharing.svelte";
 import type { WindowFindPages } from "./WindowFindPages.svelte";
@@ -49,6 +50,9 @@ export class WindowEngineReports extends EnginePresentationResponder {
     /** Receives completed stills for the window's tabs. */
     private readonly pictures: TabPictures;
 
+    /** Receives page load and first-paint reports for chrome. */
+    private readonly addressLoads: PageAddressLoads;
+
     /** What else follows every report: the window's failed pages and engine bars. */
     private readonly followers: readonly EnginePresentationResponder[];
 
@@ -71,6 +75,7 @@ export class WindowEngineReports extends EnginePresentationResponder {
         this.windowPeek = windowPeek;
         this.pictures = pictures;
         this.followers = followers;
+        this.addressLoads = new PageAddressLoads();
         $effect(() => {
             const session = source.session;
             return session.engine?.peekSnapshot?.attach(session, this);
@@ -85,14 +90,13 @@ export class WindowEngineReports extends EnginePresentationResponder {
         });
         $effect(() => {
             const model = source.session.state;
+            const live = [...model.pages.values()].filter((page) => page.phase.holdsEnginePage);
             untrack(() => {
                 const { session } = source;
                 if (!session.shell) return;
-                const pages = [...model.pages.values()].filter(
-                    (candidate) => candidate.workspaceId === session.workspaceId && candidate.phase.holdsEnginePage,
-                );
+                const pages = live.filter((candidate) => candidate.workspaceId === session.workspaceId);
                 BlockedPopups.shared.synchronizePages(session.core, pages, model.sitePermissionRevision);
-                PageMediaSessions.shared.follow(session.core, pages);
+                PageMediaSessions.shared.follow(session.core, session.workspaceId, live);
             });
         });
     }
@@ -107,10 +111,17 @@ export class WindowEngineReports extends EnginePresentationResponder {
         this.pageFinds.presented(presentation);
         this.linkHover.presented(presentation);
         this.respond(presentation);
+        this.addressLoads.respond(presentation);
         PageExports.shared.respond(presentation);
         PageCosmetics.of(session)?.respond(presentation);
         for (const follower of this.followers) follower.respond(presentation);
-        PageMediaSessions.shared.respond(presentation, session.core);
+        // The host sends page reports to each shell. Observe media only for
+        // the pages this workspace owns, so private metadata stays there.
+        if (
+            "pageId" in presentation &&
+            session.core.state.pages.get(presentation.pageId)?.workspaceId === session.workspaceId
+        )
+            PageMediaSessions.shared.respond(presentation, session.core);
         PageTabSharing.shared.respond(presentation);
         ExtensionStore.shared.presented(session, presentation);
         void BlockedPopups.shared.respond(presentation, session);

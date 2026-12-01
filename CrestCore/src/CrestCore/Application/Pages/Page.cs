@@ -49,6 +49,8 @@ internal sealed class Page {
     internal OfferedWindowHandoff? WindowHandoff { get; set; }
     internal Guid? QuickWindowFrameId { get; set; }
     internal DateTimeOffset? QuickWindowPromotionDeadline { get; set; }
+    /// The tab waiting to take this live page after its engine surface moves.
+    internal (Guid WindowId, Guid TabId)? PromotionDestination { get; set; }
     internal bool HasQuickWindowFrame => WindowHandoff is not null || QuickWindowFrameId is not null;
     internal Guid NativeWindowId => QuickWindowFrameId ?? WindowId;
 
@@ -79,7 +81,7 @@ internal sealed class Page {
                 WithCertificate: SiteConnection(security: live.Security, origin: SiteControlOrigin, hasCertificate: true),
                 IsErrorPage: SiteControlShowsError, ListingExtensionId: SiteControlListingExtensionId)
                 : null;
-            return new(Id, WorkspaceId, SpaceId, TabId, Engine.Kind, Phase, live, SiteControlDocument: siteControl);
+            return new(Id, WorkspaceId, SpaceId, TabId, Engine.Kind, Phase, live, SiteControlDocument: siteControl, WindowId: WindowId);
         }
     }
 
@@ -138,6 +140,8 @@ internal sealed class Page {
 
     /// Whether the committed page is a replacement error document for Site Controls.
     internal bool SiteControlShowsError { get; private set; }
+
+    internal bool RenewsCrashBudgetOnLoadFinish { get; set; }
 
     /// The Windows action fence advances independently of the browsing document count.
     internal long SiteControlRevision => PublishesSiteControlDocument ? siteControlRevision : Documents;
@@ -291,9 +295,13 @@ internal sealed class Page {
     public void Return(Engine engine, string address, Guid? entry) =>
         Arrive(engine, address, load: entry is null ? null : address, entry);
 
+    /// Opens the failed view again on the same engine, retaining its owner.
+    public void RetryCreation(string? address) => Arrive(Engine, address, load: address, entry: null);
+
     /// The page opens anew on `engine`, heading to `address`, and loads
     /// `load` once created, as `entry` when it names one.
     private void Arrive(Engine engine, string? address, string? load, Guid? entry) {
+        Documents++;
         Engine = engine;
         Phase = PagePhase.Opening;
         rehostedAddress = load;
@@ -353,6 +361,8 @@ internal sealed class Page {
     /// part of the page it names, and the document keeps its icon.
     public void Commit(string url, bool sameDocument) {
         if (!sameDocument) {
+            if (!RenewsCrashBudgetOnLoadFinish && DocumentAddress is { } previous && !new WebAddress(previous).IsSamePage(new WebAddress(url)))
+                crashes = 0;
             failure = null;
             httpFallback = null;
             stoppedUnseen = null;
@@ -374,7 +384,7 @@ internal sealed class Page {
     /// whether it is the first finish of its document, which the core
     /// records; a later one records nothing.
     public bool Finish(string url, string title, DateTimeOffset now) {
-        crashes = 0;
+        if (RenewsCrashBudgetOnLoadFinish) crashes = 0;
         if (isRecorded) return false;
         DocumentAddress = url;
         isRecorded = true;
@@ -515,6 +525,7 @@ internal sealed class Page {
     /// system most often ends a renderer nobody sees to take its memory back:
     /// it comes back once it is shown.
     public bool Crash(bool isShown, string domain, long code) {
+        Documents++;
         if (isShown) return Stopped(domain, code);
         stoppedUnseen = (domain, code);
         shown = shown with { PendingUrl = null, IsLoading = false };

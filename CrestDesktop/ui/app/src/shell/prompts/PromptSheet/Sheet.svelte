@@ -1,9 +1,8 @@
 <script lang="ts">
     import type { Snippet } from "svelte";
 
-    import { motion as tokens } from "@crest/design";
-
     import { Presence } from "../../../animation/Presence";
+    import { ChromeButtonPress } from "../../ChromeButtonPress";
     import { SheetModel } from "./SheetModel.svelte";
 
     /**
@@ -22,6 +21,8 @@
         secondary,
         warning = false,
         destructive = false,
+        focusSecondary = false,
+        invoker,
         onPrimary,
         onSecondary,
         onEscape,
@@ -33,6 +34,8 @@
         warning?: boolean;
         /** The primary button deletes or clears, which the Mac's alert draws in red on a tint of it. */
         destructive?: boolean;
+        focusSecondary?: boolean;
+        invoker?: HTMLElement;
         onPrimary: () => void;
         onSecondary?: () => void;
         onEscape: () => void;
@@ -57,20 +60,35 @@
     role="alertdialog"
     aria-modal="true"
     aria-label={title}
-    in:Presence.transition|global={{ pose: { opacity: 0, scale: 1.04 }, timing: tokens.floatingPane }}
-    out:Presence.transition={{ pose: { opacity: 0, scale: 0.98 }, timing: tokens.floatingPane }}
+    transition:Presence.surface|global={SheetModel.presence}
 >
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-    <form onsubmit={(event) => sheet.submit(event)} onkeydown={(event) => sheet.press(event)} {@attach sheet.hold()}>
+    <form
+        tabindex="-1"
+        onsubmit={(event) => sheet.submit(event)}
+        onkeydown={(event) => sheet.press(event)}
+        {@attach sheet.hold(focusSecondary, invoker)}
+    >
         <div class="sheet-body" {@attach sheet.measure()}>
             <h2 class="sheet-title">{title}</h2>
             {@render children?.()}
         </div>
         <div class="sheet-actions">
-            {#if secondary}<button type="button" class="sheet-button" onclick={() => sheet.second()}>
+            {#if secondary}<button
+                    type="button"
+                    class="sheet-button"
+                    onclick={() => sheet.second()}
+                    {@attach ChromeButtonPress.filled}
+                >
                     {secondary}
                 </button>{/if}
-            <button type="submit" class={["sheet-button primary", destructive && "destructive"]}>{primary}</button>
+            <button
+                type="submit"
+                class={["sheet-button primary", destructive && "destructive"]}
+                {@attach ChromeButtonPress.filled}
+            >
+                {primary}
+            </button>
         </div>
     </form>
 </div>

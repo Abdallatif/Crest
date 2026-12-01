@@ -9,7 +9,10 @@ import {
     type UtilityListAnswer,
     UtilitySurface,
 } from "@crest/contracts";
+import { motion } from "@crest/design";
 
+import { Presence } from "../animation/Presence";
+import { Timed } from "../animation/Timed";
 import { CoreAnswer } from "../core/CoreAnswer.svelte";
 import { KeyboardKey } from "../core/KeyboardKey";
 import type { Downloads } from "../Downloads.svelte";
@@ -116,6 +119,22 @@ export class UtilityListModel {
 
     // #endregion
 
+    // #region Actions - Presentation
+
+    /** Moves the search toolbar in from the trailing edge of the sidebar. */
+    public fromEdge(node: Element): ReturnType<typeof Presence.transition> {
+        if (Timed.reducesMotion()) return { duration: 0 };
+        const travel = node.getBoundingClientRect().width * (node.matches(":dir(rtl)") ? -1 : 1);
+        return Presence.transition(node, { pose: { x: travel, opacity: 0 }, timing: motion.floatingPane });
+    }
+
+    public fade(node: Element): ReturnType<typeof Presence.transition> {
+        if (Timed.reducesMotion()) return { duration: 0 };
+        return Presence.transition(node, { pose: { opacity: 0 }, timing: motion.floatingPane });
+    }
+
+    // #endregion
+
     // #region Actions - Toolbar
 
     /** Escape clears a search before anything else hears it. */
@@ -147,6 +166,14 @@ export class UtilityListModel {
     /** A click on the list's own blank space, not on a row, puts the list away. */
     public dismissIfBlank(event: MouseEvent): void {
         if (event.target === event.currentTarget) this.presentation.dismiss();
+    }
+
+    /** Escape closes the list after its search has cleared and its filter menu is closed. */
+    public dismissFromKey(event: KeyboardEvent): void {
+        if (event.defaultPrevented || !KeyboardKey.escape.matches(event) || this.menus.showsMenu) return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.presentation.dismiss();
     }
 
     // #endregion

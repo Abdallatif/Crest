@@ -3,6 +3,7 @@
 
     import { PaletteLabel } from "@crest/contracts";
 
+    import { SurfaceFocus } from "../../shell/SurfaceFocus";
     import type { PaletteMorph } from "../PaletteMorph.svelte";
     import { PaletteListView, type PaletteProps } from "./PaletteListView";
     import { PaletteOverlay } from "./PaletteOverlay.svelte";
@@ -32,9 +33,14 @@
                 bind:this={overlay.card}
                 class="palette-card"
                 role="dialog"
+                aria-modal="true"
+                tabindex="-1"
+                {@attach SurfaceFocus.hold(true, ".palette-input input")}
                 aria-label={PaletteLabel.dialogTitle.text}
+                onkeydown={(event) => overlay.keyDown(event)}
                 class:dropping={overlay.dropping}
                 style:--address-radius={overlay.addressRadius}
+                style:height={overlay.cardHeight}
                 style:width="{overlay.cardWidth}px"
                 style:left={overlay.cardLeft}
                 style:margin-top="{overlay.cardTop}px"
@@ -43,10 +49,12 @@
                 <div bind:this={overlay.reveal} class="palette-reveal">
                     <div bind:this={overlay.contents} class="palette-contents">
                         <SearchField model={props.model} embedded={false} inline={overlay.dropping} {list} />
-                        {#if props.model.reservesChipStrip}
+                        {#if props.model.chips.length > 0}
                             <ProviderChips model={props.model} />
                         {/if}
-                        <div class="palette-divider"></div>
+                        {#if !overlay.dropping || props.model.rows.length > 0}
+                            <div class="palette-divider"></div>
+                        {/if}
                         <ResultList
                             model={props.model}
                             bindings={props.bindings}

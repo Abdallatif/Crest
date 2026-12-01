@@ -54,16 +54,17 @@
 
 <AddressField
     space={space.id}
-    {focused}
     activate={() => model.activateAddress()}
     displayAddress={model.displayAddress}
     route={model.displayRoute}
     oneLine={model.inlinesRoute}
     address={model.address}
     site={model.addressSite}
+    reader={model.reader}
     secure={model.secure}
     resident={!!page}
     loading={model.loading}
+    progress={model.progress}
     accent="var(--chrome-accent)"
 />
 {#if model.showsSiteControlPanel && model.siteControlPage}
@@ -71,8 +72,10 @@
         {session}
         {menus}
         {space}
+        {tab}
         popover={model.popover}
         page={model.siteControlPage}
+        reader={model.reader}
         notice={model.popupNotice}
     />
 {/if}

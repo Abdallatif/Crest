@@ -30,6 +30,14 @@ export class HostWindow {
         void this.session.shell?.window("new");
     }
 
+    /** Opens a disposable window over the given Space, as the Mac's openBlankWindow does. */
+    public openBlank(spaceId: string | null): void {
+        const { shell, core, workspaceId } = this.session;
+        if (!shell || !spaceId) return;
+        const space = core.state.space(workspaceId, spaceId);
+        if (space) void shell.openBlankWindow(space.id, space.profileId);
+    }
+
     /** Asks the window to close, as Alt+F4 does: the window tells the core before it goes. */
     public requestClose(): void {
         void this.session.shell?.window("requestClose");
@@ -48,12 +56,12 @@ export class HostWindow {
      * Opens a Quick Window over this window, in `spaceId`, which loads `input`
      * or starts empty, as the Mac's `openQuickWindow` does.
      */
-    public openQuick(spaceId: string, input: string | null): void {
+    public async openQuick(spaceId: string, input: string | null): Promise<boolean> {
         const { shell, core, workspaceId, windowId } = this.session;
-        if (!shell) return;
+        if (!shell) return false;
         const isPrivate = core.state.workspaces.get(workspaceId)?.kind.isPrivate ?? false;
         const request = new QuickWindowRequest({ workspaceId, windowId, spaceId, isPrivate, pageId: null, input });
-        void request.open(shell);
+        return request.open(shell).catch(() => false);
     }
 
     /** Puts the window away in the taskbar, as the Window menu's Minimize does. */

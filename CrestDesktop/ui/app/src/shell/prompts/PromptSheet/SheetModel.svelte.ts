@@ -1,6 +1,11 @@
 import type { Attachment } from "svelte/attachments";
 
+import { motion, spacing } from "@crest/design";
+
+import type { PresenceOptions } from "../../../animation/MotionTypes";
+import { Timed } from "../../../animation/Timed";
 import { SpecialKey } from "../../../core/SpecialKey";
+import { SurfaceFocus } from "../../SurfaceFocus";
 
 // #region Types
 
@@ -25,15 +30,21 @@ export interface SheetActions {
 export class SheetModel {
     // #region Static Variables
 
-    /** What can take the focus in a sheet. */
-    private static readonly focusable = "input, textarea, select, button, [tabindex]:not([tabindex='-1'])";
+    /** The system sheet's descent, approximated using Crest's floating pane motion. */
+    public static get presence(): PresenceOptions {
+        return {
+            pose: { opacity: 0, y: -spacing.medium },
+            timing: Timed.reducesMotion() ? motion.hover : motion.floatingPane,
+        };
+    }
+
+    public static readonly backdrop: PresenceOptions = { pose: { opacity: 0 }, timing: motion.hover };
 
     // #endregion
 
     // #region Variables
 
     private readonly actions: SheetActions;
-    private form: HTMLFormElement | null;
 
     /** Whether the title or message runs over more than one line. */
     public wraps = $state(false);
@@ -45,7 +56,6 @@ export class SheetModel {
     /** The sheet whose buttons and Escape do what `actions` says. */
     public constructor(actions: SheetActions) {
         this.actions = actions;
-        this.form = null;
     }
 
     // #endregion
@@ -53,24 +63,9 @@ export class SheetModel {
     // #region Actions - Focus
 
     /** Holds the keyboard in the sheet's form while it shows. */
-    public hold(): Attachment<HTMLFormElement> {
-        return (form) => this.holdIn(form);
-    }
-
-    private holdIn(form: HTMLFormElement): () => void {
-        this.form = form;
-        const previous = document.activeElement;
-        const target =
-            form.querySelector<HTMLElement>("[data-autofocus]") ??
-            form.querySelector<HTMLElement>("button[type=submit]");
-        target?.focus();
-        if (target instanceof HTMLInputElement) target.select();
-        return () => {
-            this.form = null;
-            const active = document.activeElement;
-            if (active && active !== document.body && !form.contains(active)) return;
-            if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
-        };
+    public hold(focusSecondary: boolean, invoker?: HTMLElement): Attachment<HTMLFormElement> {
+        const initial = focusSecondary ? "button[type=button]" : "[data-autofocus], button[type=submit]";
+        return SurfaceFocus.hold(true, initial, invoker);
     }
 
     // #endregion
@@ -90,24 +85,10 @@ export class SheetModel {
 
     /** Escape answers as `onEscape` says, and Tab goes round the sheet's own controls. */
     public press(event: KeyboardEvent): void {
-        if (SpecialKey.escape.matches(event)) {
-            event.preventDefault();
-            this.actions.onEscape();
-            return;
-        }
-        const form = this.form;
-        if (!form || !SpecialKey.tab.matches(event)) return;
-        const controls = [...form.querySelectorAll<HTMLElement>(SheetModel.focusable)].filter(
-            (control) => !control.matches(":disabled") && control.getClientRects().length > 0,
-        );
-        if (controls.length === 0) return;
-        const first = controls[0];
-        const last = controls[controls.length - 1];
-        const at = document.activeElement;
-        const leaves = event.shiftKey ? at === first || !form.contains(at) : at === last || !form.contains(at);
-        if (!leaves) return;
+        if (event.defaultPrevented || !SpecialKey.escape.matches(event)) return;
         event.preventDefault();
-        (event.shiftKey ? last : first).focus();
+        event.stopPropagation();
+        this.actions.onEscape();
     }
 
     // #endregion

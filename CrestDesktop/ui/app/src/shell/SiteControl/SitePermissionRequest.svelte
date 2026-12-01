@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { glyphs } from "@crest/design";
+
     import SymbolIcon from "../../SymbolIcon.svelte";
     import type { WaitingPermission } from "../prompts/WaitingPermission";
 
@@ -16,7 +18,7 @@
 <div class="site-permission-request" role="group" aria-label={waiting.title} data-prompt-id={waiting.promptId}>
     <div class="site-permission-row">
         <div class="site-permission-copy">
-            <SymbolIcon name={waiting.symbol} size={13} />
+            <SymbolIcon name={waiting.symbol} role={glyphs.row} />
             <span class="site-permission-words">
                 <span class="site-permission-title">{waiting.title}</span>
                 {#each waiting.details as detail, index (index)}
@@ -33,6 +35,7 @@
                     onpointerdown={(event) => waiting.beginPress(event)}
                     onpointerup={(event) => waiting.finishPress(event, button)}
                     onpointercancel={() => waiting.cancelPress()}
+                    onclick={(event) => waiting.activate(event, button)}
                 >
                     {button.title}
                 </button>
@@ -40,7 +43,7 @@
         </div>
     </div>
     <label class="site-permission-remember">
-        <input type="checkbox" bind:checked={waiting.choice.remembers} />
+        <input type="checkbox" role="switch" bind:checked={waiting.choice.remembers} />
         {waiting.rememberLabel}
     </label>
 </div>
@@ -53,7 +56,7 @@
         padding: 7px var(--crest-space-small) 7px 10px;
         border-radius: var(--crest-radius-control);
         background: color-mix(in srgb, var(--prompt-ink) 7%, transparent);
-        font-size: 11px;
+        font: var(--crest-type-note);
     }
 
     .site-permission-row {

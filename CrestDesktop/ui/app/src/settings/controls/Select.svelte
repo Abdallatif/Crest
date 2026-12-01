@@ -1,6 +1,7 @@
 <script lang="ts">
     import type { SettingsMenuControl } from "@crest/contracts";
 
+    import { ChromeButtonPress } from "../../shell/ChromeButtonPress";
     import MenuIconView from "../../shell/ContextMenu/MenuIconView.svelte";
     import SymbolIcon from "../../SymbolIcon.svelte";
     import type { SettingsMenuChoice } from "../SettingsMenuChoice.svelte";
@@ -35,11 +36,13 @@
         type="button"
         class="settings-select-trigger"
         aria-label={label}
+        {...{ "aria-description": selected?.title }}
         aria-haspopup="menu"
         aria-expanded={menu.isOpen}
         {disabled}
         onclick={(event) => void menu.present(event.currentTarget, control)}
         onkeydown={(event) => menu.press(event, control)}
+        {@attach ChromeButtonPress.surface}
     >
         {#if selected?.icon}<MenuIconView icon={selected.icon} />{/if}
         <span class="settings-select-title">{selected?.title ?? ""}</span>

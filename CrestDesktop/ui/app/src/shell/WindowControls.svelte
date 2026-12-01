@@ -7,7 +7,11 @@
      * The window's minimize, maximize and close buttons, which the interface
      * draws since the title bar is the interface's; a full-screen window has none.
      */
-    let { shell }: { shell: ShellTransport } = $props();
+    let {
+        shell,
+        onClose,
+        disablesClose = false,
+    }: { shell: ShellTransport; onClose?: () => void; disablesClose?: boolean } = $props();
 
     const controls = new WindowFrameState(() => shell);
 </script>
@@ -34,7 +38,8 @@
             class="window-control close"
             aria-label={controls.closeLabel}
             title={controls.closeLabel}
-            onclick={() => controls.requestClose()}
+            disabled={disablesClose}
+            onclick={onClose ?? (() => controls.requestClose())}
         >
             {WindowFrameState.glyphs.close}
         </button>

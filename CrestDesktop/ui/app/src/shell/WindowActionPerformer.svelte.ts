@@ -21,7 +21,9 @@ import type { HostPages } from "./HostPages";
 import type { HostWindow } from "./HostWindow";
 import type { PageDocuments } from "./PageDocuments";
 import type { PageZoom } from "./PageZoom";
+import type { WindowReaderMode } from "./ReaderMode/WindowReaderMode.svelte";
 import type { WindowSidebar } from "./Sidebar/WindowSidebar.svelte";
+import { AcceptedSiteAction } from "./SiteControl/AcceptedSiteAction";
 import type { SiteControlsRequests } from "./SiteControl/SiteControlsRequests.svelte";
 import { StandardMenuWork } from "./StandardMenuWork";
 import type { WindowContents } from "./WindowContents.svelte";
@@ -52,6 +54,7 @@ export interface WindowParts {
     readonly files: LocalDocuments;
     readonly siteControls: SiteControlsRequests;
     readonly cosmetics: PageCosmetics;
+    readonly reader: WindowReaderMode;
     readonly editing: WindowEditing;
     readonly guide: WindowGuide;
 }
@@ -96,13 +99,13 @@ export class WindowActionPerformer implements PlatformActionPerformer {
     }
 
     public openBlankWindow(action: Actions.OpenBlankWindow): void {
-        this.neverOffered(action);
+        this.parts.window.openBlank(action.spaceId);
     }
 
     /** A Quick Window over this window, in the Space the core names or the one the window shows. */
     public openQuickWindow(action: Actions.OpenQuickWindow): void {
         const spaceId = action.spaceId ?? this.parts.contents.space?.id;
-        if (spaceId) this.parts.window.openQuick(spaceId, action.initialUrl);
+        if (spaceId) void this.parts.window.openQuick(spaceId, action.initialUrl);
     }
 
     public openPrivateWindow(action: Actions.OpenPrivateWindow): void {
@@ -146,7 +149,7 @@ export class WindowActionPerformer implements PlatformActionPerformer {
     }
 
     public openLocalFile(_action: Actions.OpenLocalFile): void {
-        void this.parts.files.choose();
+        void this.parts.files.choose().catch(() => WindowNotices.shared.postFailure(WindowActionPerformer.unexplained));
     }
 
     /** A row of the standard menus the window's application menu holds, as AppKit performs the Mac's. */
@@ -246,7 +249,7 @@ export class WindowActionPerformer implements PlatformActionPerformer {
     }
 
     public toggleReaderMode(action: Actions.ToggleReaderMode): void {
-        this.neverOffered(action);
+        this.parts.reader.toggle(action.pageId);
     }
 
     public startElementBlocking(action: Actions.StartElementBlocking): void {
@@ -274,7 +277,7 @@ export class WindowActionPerformer implements PlatformActionPerformer {
     }
 
     public shareHostPage(action: Actions.ShareHostPage): void {
-        this.neverOffered(action);
+        this.parts.documents.share(action.pageId, action.link);
     }
 
     public exportPageAsPdf(action: Actions.ExportPageAsPdf): void {
@@ -294,7 +297,9 @@ export class WindowActionPerformer implements PlatformActionPerformer {
     }
 
     public showPageQrCode(action: Actions.ShowPageQrCode): void {
-        this.parts.siteControls.showQrCode(action.pageId, action.link);
+        const page = this.session.core.state.pages.get(action.pageId);
+        const target = page && AcceptedSiteAction.targetFor(page);
+        if (target) this.parts.siteControls.showQrCode(target, action.link);
     }
 
     public addPageToHomeScreen(action: Actions.AddPageToHomeScreen): void {
@@ -448,7 +453,7 @@ export class WindowActionPerformer implements PlatformActionPerformer {
     }
 
     public beginDownloadShare(action: Actions.BeginDownloadShare): void {
-        this.neverOffered(action);
+        this.parts.downloads.shareFile(action.downloadId);
     }
 
     public beginDownloadSaveToFiles(action: Actions.BeginDownloadSaveToFiles): void {

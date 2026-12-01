@@ -2,11 +2,12 @@ import { untrack } from "svelte";
 
 import {
     type AddressLines,
-    ArchiveTransientPage,
+    AppearanceNumber,
     AssignOfferedWindow,
     type CommandContext,
     CompleteOfferedWindow,
     InterfaceLayoutDirection,
+    messageOfRejection,
     MovePage,
     MovePageToWindow,
     Navigate,
@@ -16,14 +17,23 @@ import {
     PeekDestinationMenu,
     PeekLabel,
     PromoteTransientPage,
+    readEnginePresentation,
     ReleaseQuickWindowPage,
     RememberQuickWindowSpace,
     type SpaceState,
     SpaceWell,
     TabPlacement,
     TextFormat,
+    WireReader,
 } from "@crest/contracts";
-import { CoreRejection, type ShellCloseReason, type ShellFrame, type ShellTransport } from "@crest/core-client";
+import {
+    CoreFailure,
+    CoreRejection,
+    CoreStatus,
+    type ShellCloseReason,
+    type ShellFrame,
+    type ShellTransport,
+} from "@crest/core-client";
 
 import { BrandColorStyle } from "../appearance/BrandColorStyle";
 import { Browsing } from "../core/Browsing";
@@ -32,12 +42,20 @@ import { CoreMenuPresenter } from "../shell/ContextMenu/CoreMenuPresenter";
 import type { MenuLayer } from "../shell/ContextMenu/MenuLayer.svelte";
 import { DocumentFocus } from "../shell/DocumentFocus";
 import { EmbeddedPageSurfaces } from "../shell/EmbeddedPageSurfaces";
+import { PageExports } from "../shell/PageExports";
+import { NavigationFailureSubject } from "../shell/PageFailure/NavigationFailureSubject";
 import { PopupWindowPresentation } from "../shell/PopupWindowPresentation.svelte";
+import { ReaderModeControl } from "../shell/ReaderMode/ReaderModeControl";
+import { WindowReaderMode } from "../shell/ReaderMode/WindowReaderMode.svelte";
+import { WindowShareSources } from "../shell/ScreenSharing/WindowShareSources.svelte";
+import { PageAddressLoads } from "../shell/Sidebar/PageAddressLoads.svelte";
 import { WindowFrameState } from "../shell/WindowFrameState";
+import { WindowNotices } from "../WindowNotices";
 import { QuickWindowActionPerformer } from "./QuickWindowActionPerformer";
 import { QuickWindowPalette } from "./QuickWindowPalette.svelte";
 import type { QuickWindowRequest } from "./QuickWindowRequest";
 import { QuickWindowShortcuts } from "./QuickWindowShortcuts.svelte";
+import { QuickWindowStill } from "./QuickWindowStill.svelte";
 import { TransientActivityClock } from "./TransientActivityClock";
 
 // #region Types
@@ -46,6 +64,7 @@ import { TransientActivityClock } from "./TransientActivityClock";
 interface QuickWindowClose {
     readonly archives: boolean;
     readonly returnsFocus: boolean;
+    readonly nativeReason?: ShellCloseReason;
 }
 
 // #endregion
@@ -64,7 +83,7 @@ interface QuickWindowClose {
 export class QuickWindowModel {
     // #region Static Variables
 
-    /** What Open In names where the page is private browsing's, whose Space this window's read model doesn't hold. */
+    /** What Open In names where the page is private browsing's. */
     public static readonly privateBrowsing = "Private Browsing";
 
     private static readonly text = TextFormat.shared;
@@ -77,6 +96,7 @@ export class QuickWindowModel {
     public readonly session: Session;
     public readonly request: QuickWindowRequest;
     public readonly shell: ShellTransport;
+    public readonly shareSources: WindowShareSources;
     public readonly browsing: Browsing;
 
     /** Menus the core answers for this window, such as Open In's Spaces. */
@@ -85,9 +105,17 @@ export class QuickWindowModel {
     /** The palette its address edits in. */
     public readonly palette: QuickWindowPalette;
 
+    public readonly reader: WindowReaderMode;
+    public readonly still: QuickWindowStill;
+
+    public readonly readerControl = $derived.by(() =>
+        this.pageId ? new ReaderModeControl(this.session, this, this.pageId) : null,
+    );
+
     private readonly clock: TransientActivityClock;
+    private readonly addressLoads: PageAddressLoads;
     public pageHost: HTMLElement | undefined;
-    private closing = false;
+    private closing = $state(false);
     private promoted = false;
     private promoting = $state(false);
     private attachingAdoptedPage = false;
@@ -99,7 +127,7 @@ export class QuickWindowModel {
     /** The Space the window browses. */
     public readonly spaceId: string;
 
-    /** The Space, once this window's read model holds it; a private page's never is. */
+    /** The Space, once this window's read model holds it. */
     public readonly space: SpaceState | null = $derived.by(
         () => this.session.state.workspaces.get(this.request.workspaceId)?.spaces.get(this.spaceId) ?? null,
     );
@@ -108,7 +136,23 @@ export class QuickWindowModel {
         this.pageId ? (this.session.state.pages.get(this.pageId) ?? null) : null,
     );
 
+    /** The page this Quick Window still shows, until it becomes a tab. */
+    public readonly livePageIds = $derived(new Set(this.page?.tabId === null ? [this.page.id] : []));
+
     private readonly backdrop: readonly SpaceState[] = $derived(this.space ? [this.space] : []);
+
+    /** The failure the page surface shows, as the Mac's Quick Window does through BrowserWebContentView. */
+    public readonly failure = $derived.by(() => {
+        const page = this.page;
+        const failure = page?.live.failure;
+        return page && failure ? new NavigationFailureSubject(this.session.core, page, failure) : null;
+    });
+
+    /** Whether the failed load left a document to show behind the failure. */
+    public get failureReplacesPage(): boolean {
+        const failure = this.failure?.failure;
+        return !!failure && (failure.replacedDocument || !this.page?.live.url);
+    }
 
     /** A page that closed itself, or that its engine closed, which takes the window with it. */
     private readonly pageGone: boolean = $derived.by(() => {
@@ -121,6 +165,21 @@ export class QuickWindowModel {
     /** The window's frame, whose active state holds the archive's wait. */
     public get frame(): ShellFrame {
         return WindowFrameState.frameOf(this.shell);
+    }
+
+    /** The page and toolbar share the window's top gap; its other edges follow the window border. */
+    public get pageInset(): string {
+        return `${this.session.appearance.current.windowBorderWidth}px`;
+    }
+
+    public get borderless(): boolean {
+        return this.session.appearance.current.isBorderless;
+    }
+
+    /** The page seam grows with the chosen frame thickness. */
+    public get pageSeam(): string {
+        const width = this.session.appearance.current.windowBorderWidth;
+        return `calc(var(--page-seam) * ${width / AppearanceNumber.windowBorderWidth.standard})`;
     }
 
     public get address(): string {
@@ -138,6 +197,11 @@ export class QuickWindowModel {
 
     public get loading(): boolean {
         return this.page?.live.isLoading ?? false;
+    }
+
+    public get progress(): number {
+        const page = this.page;
+        return page ? this.addressLoads.fill(page) : 0;
     }
 
     /** Whether the window's text reads light over its Space's colours, or over the window's own without one. */
@@ -180,7 +244,7 @@ export class QuickWindowModel {
 
     /** Whether Open In may keep the page: it has one, and it isn't being kept already. */
     public get canKeep(): boolean {
-        return this.page !== null && !this.promoting;
+        return this.page !== null && !this.promoting && !this.closing;
     }
 
     // #endregion
@@ -194,12 +258,16 @@ export class QuickWindowModel {
         // Boot opens a Quick Window's session only with its request and inside Crest's shell.
         if (!request || !shell) throw new Error("A Quick Window opens only inside Crest, with what it shows.");
         this.session = session;
+        this.shareSources = new WindowShareSources(session);
         this.request = request;
         this.shell = shell;
         this.spaceId = request.spaceId;
         this.browsing = new Browsing(session);
         this.menus = new CoreMenuPresenter(session, this, menuLayer);
         this.palette = new QuickWindowPalette(this);
+        this.reader = new WindowReaderMode(session, this);
+        this.still = new QuickWindowStill(session.core);
+        this.addressLoads = new PageAddressLoads();
         this.clock = new TransientActivityClock(() => void this.close({ archives: true, returnsFocus: false }));
         $effect(() => this.clock.follow(this.session.state.links?.archivePolicy.lifetime ?? null));
         $effect(() => this.clock.use(this.frame.active));
@@ -230,9 +298,18 @@ export class QuickWindowModel {
         const closeRequested: NonNullable<ShellTransport["onCloseRequested"]> = (_last, _stack, _pages, reason) =>
             this.closeRequested(reason);
         this.shell.onCloseRequested = closeRequested;
+        this.shell.onPresentation = (bytes) => {
+            const presentation = readEnginePresentation(new WireReader(bytes));
+            this.reader.respond(presentation);
+            this.shareSources.respond(presentation);
+            this.addressLoads.respond(presentation);
+            this.still.respond(presentation);
+            PageExports.shared.respond(presentation);
+        };
         if (!this.request.pageId) void this.openOwnPage();
         return (): void => {
             if (this.shell.onCloseRequested === closeRequested) this.shell.onCloseRequested = undefined;
+            this.shell.onPresentation = undefined;
         };
     }
 
@@ -324,19 +401,25 @@ export class QuickWindowModel {
 
     /** The context of a command run in the window now, which names its own window and page. */
     public current(): CommandContext {
-        const page = this.page;
+        return this.forPage(this.pageId);
+    }
+
+    /** The context for a control bound to the Quick Window's page. */
+    public forPage(pageId: string | null): CommandContext {
+        const page = pageId ? this.session.state.pages.get(pageId) : undefined;
         const hasDocument = !!page && page.live.url !== null;
+        const reader = this.reader.state(pageId);
         return {
             windowId: this.session.shellWindowId,
-            pageId: this.pageId,
+            pageId,
             layoutDirection: document.documentElement.matches(":dir(rtl)")
                 ? InterfaceLayoutDirection.rightToLeft
                 : InterfaceLayoutDirection.leftToRight,
             pageFacts: {
                 hasDocument,
                 currentZoom: null,
-                canToggleReaderMode: false,
-                isReaderModeActive: false,
+                canToggleReaderMode: reader.canToggle,
+                isReaderModeActive: reader.isActive,
                 canFindAgain: false,
                 canSearchUtility: false,
                 hasDeveloperViewport: false,
@@ -389,6 +472,8 @@ export class QuickWindowModel {
         const workspaceId = this.request.workspaceId;
         const url = this.page?.live.url ?? null;
         try {
+            await this.still.hold(pageId, this.pageHost);
+            if (this.closing) return;
             await core.send(
                 PromoteTransientPage({ workspaceId, windowId, pageId, spaceId, placement: TabPlacement.current }),
             );
@@ -413,6 +498,7 @@ export class QuickWindowModel {
         } finally {
             this.promoting = false;
             if (!this.closing) {
+                this.still.reset();
                 this.clock.recordActivity();
                 if (this.pageGone) await this.close({ archives: false, returnsFocus: this.frame.active });
             }
@@ -451,6 +537,7 @@ export class QuickWindowModel {
         void this.finishClose({
             archives: keepsInArchive,
             returnsFocus: reason.asksPerson && keepsInArchive && this.frame.active,
+            nativeReason: reason,
         });
     }
 
@@ -468,27 +555,59 @@ export class QuickWindowModel {
         if (this.closing) return;
         this.closing = true;
         this.session.closing.current = true;
-        this.clock.stop();
         const { core, shellWindowId } = this.session;
         const offered = this.request.pageId;
         const claimed = offered && core.state.adoptedWindows.get(offered)?.shellWindowId === shellWindowId;
         const pageId = this.ownedPageId ?? (claimed ? offered : null);
         if (pageId) {
-            // Native dispatches run in order, even if an intent's reply never returns.
-            if (how.archives)
-                void core
-                    .send(
-                        ArchiveTransientPage({ workspaceId: this.request.workspaceId, pageId, spaceId: this.spaceId }),
-                    )
-                    .catch(() => undefined);
-            void this.release(pageId);
+            if (!this.promoted && !this.promoting) await this.still.hold(pageId, this.pageHost).catch(() => undefined);
+            if (how.archives) {
+                try {
+                    if (how.nativeReason?.asksPerson) {
+                        const held = await this.shell.holdClose();
+                        if (held.status !== CoreStatus.ok)
+                            throw new CoreFailure(held.status, "Holding the closing window");
+                    }
+                    await this.archive(pageId);
+                } catch (error) {
+                    if ((!how.nativeReason || how.nativeReason.asksPerson) && !this.pageGone) {
+                        await this.shell.cancelClose().catch(() => undefined);
+                        if (!this.pageGone) {
+                            this.closing = false;
+                            this.session.closing.current = false;
+                            this.still.reset();
+                            this.clock.recordActivity();
+                            const message = error instanceof CoreRejection ? messageOfRejection(error.rejection) : null;
+                            if (message) WindowNotices.shared.postFailure(message);
+                            return;
+                        }
+                    }
+                }
+            } else {
+                void this.release(pageId);
+            }
         }
+        this.clock.stop();
         await this.shell.close({ returnsFocus: how.returnsFocus }).catch(() => undefined);
+    }
+
+    private async archive(pageId: string): Promise<void> {
+        const { core, shellWindowId } = this.session;
+        const intent = ReleaseQuickWindowPage({ pageId, shellWindowId, archives: true });
+        try {
+            await core.send(intent, AbortSignal.timeout(QuickWindowModel.handoffTimeout));
+        } catch (error) {
+            if (this.pageGone) return;
+            if (error instanceof CoreRejection) throw error;
+            // This frame may have missed the only reply carrying the removal.
+            // Releasing an already archived page is a no-op in the core.
+            await core.send(intent, AbortSignal.timeout(QuickWindowModel.handoffTimeout));
+        }
     }
 
     private async release(pageId: string): Promise<void> {
         const { core, shellWindowId } = this.session;
-        await core.send(ReleaseQuickWindowPage({ pageId, shellWindowId })).catch(() => undefined);
+        await core.send(ReleaseQuickWindowPage({ pageId, shellWindowId, archives: false })).catch(() => undefined);
     }
 
     // #endregion

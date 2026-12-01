@@ -1,7 +1,9 @@
 <script lang="ts">
     import { untrack } from "svelte";
 
-    import { Presence } from "../../animation/Presence";
+    import { glyphs } from "@crest/design";
+
+    import { RovingFocus } from "../../shell/RovingFocus";
     import SymbolIcon from "../../SymbolIcon.svelte";
     import type { UtilityPresentation } from "../UtilityPresentation.svelte";
     import NotificationBadge from "./NotificationBadge.svelte";
@@ -22,24 +24,24 @@
     const fan = new UtilityFanModel(untrack(() => presentation));
 </script>
 
-<div class="utility-fan" aria-hidden={!fan.isExpanded}>
+<div class="utility-fan" inert={!fan.isExpanded} aria-hidden={!fan.isExpanded} {@attach RovingFocus.toolbar.attach()}>
     {#each fan.surfaces as surface, index (surface.name)}
         <button
             class={["utility-fan-button", fan.isSelected(surface) && "selected"]}
-            style:left="0px"
-            style:top="0px"
             style:background={fan.backgroundStyle(surface)}
-            style:transform={fan.transformStyle(index)}
-            style:transition={fan.transitionCss(index)}
+            {@attach (element) => fan.attach(element, index)}
             title={surface.title}
             aria-label={surface.title}
             aria-pressed={fan.isSelected(surface)}
             {...{ "aria-description": fan.ariaDescriptionFor(surface) }}
-            in:Presence.transition={fan.enterTransition(index)}
-            out:Presence.transition={fan.exitTransition(index)}
             onclick={() => presentation.present(surface)}
+            onkeydown={(event) => fan.dismissFromKey(event)}
         >
-            <SymbolIcon name={fan.symbolFor(surface)} size={18} strokeWidth={fan.strokeWidthFor(surface)} />
+            <SymbolIcon
+                name={fan.symbolFor(surface)}
+                size={glyphs.paletteIntent.size}
+                strokeWidth={fan.strokeWidthFor(surface)}
+            />
             {#if fan.showsBadgeFor(surface)}
                 <NotificationBadge
                     count={fan.badgeCount}

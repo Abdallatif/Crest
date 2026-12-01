@@ -2,12 +2,14 @@
     import { untrack } from "svelte";
 
     import { PickerLabel } from "@crest/contracts";
-    import { entranceScale, motion as tokens } from "@crest/design";
+    import { glyphs } from "@crest/design";
 
     import { Presence } from "../../animation/Presence";
     import { BrandColorStyle } from "../../appearance/BrandColorStyle";
     import SymbolIcon from "../../SymbolIcon.svelte";
+    import { RovingFocus } from "../RovingFocus";
     import { ColorPickerModel, type ColorPickerProps } from "./ColorPickerModel";
+    import { PopoverModel } from "./PopoverModel.svelte";
 
     const props: ColorPickerProps = $props();
     const model = new ColorPickerModel(untrack(() => props));
@@ -22,18 +24,14 @@
                 class="picker-reset"
                 aria-label={props.resetTitle}
                 title={props.resetTitle}
-                in:Presence.transition|global={{
-                    pose: { opacity: 0, scale: entranceScale },
-                    timing: tokens.collection,
-                }}
-                out:Presence.transition={{ pose: { opacity: 0, scale: entranceScale }, timing: tokens.collection }}
+                transition:Presence.transition={PopoverModel.resetPresence}
                 onclick={() => model.reset()}
             >
-                <SymbolIcon name="trash" size={14} />
+                <SymbolIcon name="trash" role={glyphs.menu} />
             </button>
         {/if}
     </div>
-    <div class="color-swatches" role="radiogroup" aria-label={props.title}>
+    <div class="color-swatches" role="radiogroup" aria-label={props.title} {@attach RovingFocus.swatches.attach()}>
         {#each ColorPickerModel.choices as choice (choice.title)}
             {@const chosen = model.isChosen(choice.color)}
             <button

@@ -1,4 +1,5 @@
 import {
+    type CommandPageFacts,
     type Intent,
     NumberedSelectionTarget,
     PerformCommand,
@@ -43,7 +44,7 @@ export class WindowCommands {
     // #region Variables
 
     private readonly session: Session;
-    private readonly context: WindowCommandContext;
+    public readonly context: WindowCommandContext;
     private readonly peek: WindowPeek;
     private readonly settings: WindowSettings;
     private readonly recentTabs: RecentTabHold;
@@ -51,6 +52,11 @@ export class WindowCommands {
 
     /** The window's command palette, which lists and runs these commands. */
     public readonly palette: WindowPalette;
+
+    /** What the current page offers the core's command palette. */
+    public get pageFacts(): CommandPageFacts | null {
+        return this.context.current().pageFacts;
+    }
 
     // #endregion
 
@@ -111,7 +117,7 @@ export class WindowCommands {
 
     /** Runs a Site Controls action on the page the window's page commands act on. */
     public performSiteControl(action: SiteControlAction): void {
-        void this.send(PerformSiteControlAction({ action, context: this.context.current() }));
+        void this.send(PerformSiteControlAction({ action, context: this.context.current(), target: null }));
     }
 
     /** Shows the shown Space's Settings, as Ctrl+, does. */
@@ -140,7 +146,11 @@ export class WindowCommands {
         if (this.putsAwayWhatIsInFront(command, fromPalette)) return false;
         if (!fromPalette && !command.managesPalette) this.palette.dismiss();
         const spaceBefore = this.session.state.windows.get(this.session.windowId)?.shownSpaceId;
+        const pager = SpacePager.shared;
+        const destination = command.spaceDirection ? pager.noteStep(command.spaceDirection) : null;
+        if (destination) pager.lead(destination);
         const accepted = await this.send(PerformCommand({ command, context: this.context.current() }));
+        if (!accepted && destination) pager.abandon(destination);
         const spaceAfter = this.session.state.windows.get(this.session.windowId)?.shownSpaceId;
         if (accepted && keys && spaceAfter && spaceAfter !== spaceBefore && this.isSpaceShortcut(command))
             this.context.revealSidebarForSpaceShortcut();
@@ -148,11 +158,7 @@ export class WindowCommands {
     }
 
     private isSpaceShortcut(command: ShortcutCommand): boolean {
-        return (
-            command.selects === NumberedSelectionTarget.space ||
-            command === ShortcutCommand.previousSpace ||
-            command === ShortcutCommand.nextSpace
-        );
+        return command.selects === NumberedSelectionTarget.space || command.spaceDirection !== null;
     }
 
     /**
@@ -184,7 +190,7 @@ export class WindowCommands {
             await this.session.core.send(intent);
             return true;
         } catch (error: unknown) {
-            if (!(error instanceof CoreRejection)) throw error;
+            if (!(error instanceof CoreRejection)) console.error(error);
             return false;
         }
     }

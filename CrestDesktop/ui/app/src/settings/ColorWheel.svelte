@@ -24,6 +24,7 @@
     onpointermove={(event) => wheel.drag(event)}
     onpointerup={(event) => wheel.release(event)}
     onpointercancel={(event) => wheel.release(event)}
+    onlostpointercapture={(event) => wheel.release(event)}
 >
     <span
         class="color-wheel-place"
@@ -44,15 +45,15 @@
             class="color-wheel-handle"
             style:z-index={isChosen ? 1 : 0}
             {@attach (element) => wheel.followHandle(element, () => handle.color)}
-            in:Presence.transition={{ pose: { scale: 0.2, opacity: 0 }, timing: wheel.pop }}
-            out:Presence.transition={{ pose: { scale: 0.2, opacity: 0 }, timing: wheel.pop }}
+            transition:Presence.transition={{
+                pose: { scale: metrics.handleEntranceScale, opacity: 0 },
+                timing: wheel.pop,
+            }}
         >
-            <!-- svelte-ignore a11y_role_supports_aria_props -->
             <span
                 role="slider"
                 tabindex={0}
                 aria-label={wheel.label(handle.index)}
-                aria-selected={isChosen}
                 aria-valuemin={0}
                 aria-valuemax={360}
                 aria-valuenow={wheel.hue(handle.color)}

@@ -54,7 +54,7 @@ public sealed partial class BrowserContractsTests {
         public static MenuFixture Build(DevicePlatform? platform = null, RecordingEngine? binding = null) {
             var session = TwoSpaceSession();
             var device = new TestDevice(session, platform: platform);
-            if (binding is not null) device.Register(binding, EngineCapability.BeforeUnload);
+            if (binding is not null) device.Register(binding, EngineCapability.BeforeUnload, EngineCapability.ContentBlocking);
             var space = SpaceId(session["spaces"]![0]!);
             var saved = TabId(session["spaces"]![0]!, 0);
             var window = device.Open(space, (space, saved));
@@ -348,6 +348,29 @@ public sealed partial class BrowserContractsTests {
         foreach (var row in dimmed) Assert.Empty(fixture.Choose(row.Choice));
     }
 
+    [Fact]
+    public void SelectionShortcutsApplyTheBatchRulesWhenThePicksIncludeAFolder() {
+        using var fixture = MenuFixture.Build(DevicePlatform.Windows);
+        Guid[] tabs = [fixture.Second, fixture.Third, fixture.Pinned];
+        Guid[] folders = [fixture.Folder];
+        var selection = fixture.Device.Query(new SelectionPreview(fixture.Workspace, fixture.Space, tabs, folders)).Selection;
+        var menu = fixture.Answer(new SelectionContextMenu(fixture.Workspace, fixture.Window, fixture.Space, tabs, folders));
+        var offered = Actions<SelectionMenuChoice, SelectionMenuAction>(menu, choice => choice.Action);
+
+        IReadOnlyList<PlatformAction> Run(SelectionMenuAction action) {
+            Assert.DoesNotContain(action, offered);
+            return PlatformActionsIn(fixture.Choose(new SelectionMenuChoice(fixture.Workspace, fixture.Space, selection, action)));
+        }
+
+        var copied = Assert.IsType<CopyLinkUrls>(Assert.Single(Run(SelectionMenuAction.CopyLinks)));
+        Assert.Equal(4, copied.Links.Count);
+        Assert.Contains(copied.Links, link => link.CleanedUrl == "https://filed.example/");
+        foreach (var action in new[] { SelectionMenuAction.Duplicate, SelectionMenuAction.Delete, SelectionMenuAction.Archive }) {
+            var refused = Assert.IsType<ShowRejectionNotice>(Assert.Single(Run(action)));
+            Assert.IsType<SelectionHoldsFolders>(refused.Rejection);
+        }
+    }
+
     /// Duplicating picks selects the copies; filing them into a folder or
     /// pinning them keeps the same picks, folders too; deleting them clears
     /// the selection. Each names the revision the choice came from.
@@ -458,6 +481,10 @@ public sealed partial class BrowserContractsTests {
             Assert.Contains(windows.Choose(new TabMenuChoice(windows.Workspace, windows.Space, windows.Shown, TabMenuAction.StopSharing)),
                 change => change is PlatformActionRequested { Action: StopHostTabSharing });
             Assert.Contains(DownloadDestination.RevealInExplorer, Destinations(windows));
+            Assert.Contains(DownloadDestination.Share, Destinations(windows));
+            Assert.Contains(windows.Choose(Destination(windows, DownloadDestination.Share)),
+                change => change is PlatformActionRequested { Action: BeginDownloadShare share }
+                    && share.DownloadId == windows.Finished);
             Assert.DoesNotContain(DownloadDestination.RevealInFinder, Destinations(windows));
             Assert.Empty(windows.Choose(Destination(windows, DownloadDestination.RevealInFinder)));
         }
@@ -556,7 +583,8 @@ public sealed partial class BrowserContractsTests {
         static IReadOnlyList<MenuChoice> Leading(PageContentMenuAnswer answer) => [.. Choosable(answer.Leading).Select(row => row.Choice)];
 
         using (var mac = MenuFixture.Build()) {
-            var answer = mac.Device.Query(new PageContentMenu(mac.Window, mac.Page, link, "crest"));
+            mac.Device.Send(new ShowTab(mac.Window, mac.Space, mac.Shown));
+            var answer = mac.Device.Query(new PageContentMenu(mac.Window, mac.Page, link, "crest", IsMainFrame: true));
             Assert.True(answer.LeadsWithNewTab);
             Assert.Equal([
                 new PageContentMenuChoice(mac.Page, link, "crest", PageContentMenuAction.Peek),
@@ -572,12 +600,15 @@ public sealed partial class BrowserContractsTests {
             var quick = Assert.IsType<PlatformActionRequested>(Assert.Single(mac.Choose(Leading(answer)[2])));
             Assert.Equal(new OpenQuickWindow(mac.OtherSpace, link), quick.Action);
 
-            var other = mac.Device.Query(new PageContentMenu(mac.Window, mac.Page, "javascript:alert(1)", SelectionText: " "));
+            var other = mac.Device.Query(new PageContentMenu(mac.Window, mac.Page, "javascript:alert(1)", SelectionText: " ",
+                IsMainFrame: true));
             Assert.Empty(other.Leading);
             Assert.Empty(mac.Choose(new PageContentMenuChoice(mac.Page, "javascript:alert(1)", null, PageContentMenuAction.Peek)));
         }
-        using (var windows = MenuFixture.Build(DevicePlatform.Windows)) {
-            var answer = windows.Device.Query(new PageContentMenu(windows.Window, windows.Page, link, SelectionText: null));
+        using (var windows = MenuFixture.Build(DevicePlatform.Windows, new RecordingEngine())) {
+            windows.Device.Send(new ShowTab(windows.Window, windows.Space, windows.Shown));
+            var query = new PageContentMenu(windows.Window, windows.Page, link, SelectionText: null, IsMainFrame: true);
+            var answer = windows.Device.Query(query);
             Assert.Equal([
                 new PageContentMenuChoice(windows.Page, link, null, PageContentMenuAction.Peek),
                 new PageContentMenuChoice(windows.Page, link, null, PageContentMenuAction.SplitView),
@@ -586,6 +617,14 @@ public sealed partial class BrowserContractsTests {
             var quick = Assert.IsType<PlatformActionRequested>(Assert.Single(
                 windows.Choose(new PageLinkToSpaceChoice(windows.Page, link, windows.OtherSpace))));
             Assert.Equal(new OpenQuickWindow(windows.OtherSpace, link), quick.Action);
+            Assert.Equal(new PageContentMenuChoice(windows.Page, link, null, PageContentMenuAction.BlockElement),
+                Assert.Single(Choosable(answer.Trailing)).Choice);
+            var iframe = windows.Device.Query(query with { IsMainFrame = false });
+            Assert.Empty(iframe.Trailing);
+            Assert.Equal(Leading(answer), Leading(iframe));
+            windows.Device.Send(new ShowTab(windows.Window, windows.Space, windows.Filed));
+            Assert.Empty(windows.Choose(Leading(answer)[0]));
+            Assert.Empty(windows.Choose(new PageLinkToSpaceChoice(windows.Page, link, windows.OtherSpace)));
         }
     }
 

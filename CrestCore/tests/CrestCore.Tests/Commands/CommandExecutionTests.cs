@@ -308,6 +308,7 @@ public sealed partial class BrowserContractsTests {
     /// capability performs it.
     [Fact]
     public void CommandsAndSiteActionsNotOfferedOnAPlatformDoNothing() {
+        const string trackedAddress = "https://example.com/?utm_source=fixture";
         var session = SavedSession().Document["session"]!;
         (CrestApp App, Guid Window, Guid Page) OpenPageOn(DevicePlatform platform) {
             var app = new CrestApp(new AppConfiguration(null, platform));
@@ -325,7 +326,7 @@ public sealed partial class BrowserContractsTests {
             app.Send(new OpenPage(pageId, workspace, spaceId, tabId, windowId));
             app.Report(engine, new PageCreated(pageId));
             app.Report(engine, new PageStateChanged(pageId, new PageSnapshot(
-                "https://example.com/", null, "Example", false, PageSecurityFacts.Unknown, PageMediaActivity.None)));
+                trackedAddress, null, "Example", false, PageSecurityFacts.Unknown, PageMediaActivity.None)));
             app.Drain();
             return (app, windowId, pageId);
         }
@@ -334,24 +335,23 @@ public sealed partial class BrowserContractsTests {
             ShortcutCommand.ToggleDeveloperToolbar, ShortcutCommand.CapturePage, ShortcutCommand.OpenNextExtension
         ];
         IReadOnlyList<SiteControlAction> windowsSiteActionsGated = [
-            SiteControlAction.Share, SiteControlAction.AddToHomeScreen, SiteControlAction.OpenInOtherEngine,
+            SiteControlAction.AddToHomeScreen, SiteControlAction.OpenInOtherEngine,
             SiteControlAction.ShowDeveloperToolbar, SiteControlAction.CapturePage
         ];
         // The page and file commands the Windows window performs, as the Mac does.
         IReadOnlyList<ShortcutCommand> builtOnWindows = [
             ShortcutCommand.OpenFile, ShortcutCommand.BlockElement, ShortcutCommand.ExportPDF,
-            ShortcutCommand.SaveWebArchive, ShortcutCommand.PrintPage, ShortcutCommand.ShowPageQRCode
+            ShortcutCommand.SaveWebArchive, ShortcutCommand.PrintPage, ShortcutCommand.ShowPageQRCode,
+            ShortcutCommand.NewBlankWindow, ShortcutCommand.SharePage
         ];
         IReadOnlyList<SiteControlAction> siteActionsBuiltOnWindows = [
             SiteControlAction.BlockElement, SiteControlAction.ExportPDF, SiteControlAction.SaveWebArchive,
-            SiteControlAction.Print, SiteControlAction.ShowQRCode
+            SiteControlAction.Print, SiteControlAction.ShowQRCode, SiteControlAction.Share
         ];
 
         var (windowsApp, window, pageId) = OpenPageOn(DevicePlatform.Windows);
         using (windowsApp) {
-            // Windows does not offer Blank Windows, System Share, or the three unbuilt desktop features.
-            foreach (var command in new[] { ShortcutCommand.NewBlankWindow, ShortcutCommand.SharePage }
-                .Concat(windowsUngatedOnMac)) {
+            foreach (var command in windowsUngatedOnMac) {
                 Assert.False(command.SupportsPlatform(DevicePlatform.Windows));
                 Assert.Empty(windowsApp.Send(new PerformCommand(command, ContextFor(window, pageId))));
             }
@@ -369,6 +369,10 @@ public sealed partial class BrowserContractsTests {
                 Assert.NotEmpty(PlatformActionsIn(windowsApp.Send(new PerformSiteControlAction(action, ContextFor(window, pageId)))));
             }
 
+            var share = Assert.IsType<ShareHostPage>(Assert.Single(PlatformActionsIn(
+                windowsApp.Send(new PerformCommand(ShortcutCommand.SharePage, ContextFor(window, pageId))))));
+            Assert.Equal("https://example.com/", share.Link.CleanedUrl);
+
             // Offered commands still run on Windows: ZoomIn steps from 1.0 to 1.1 and ShowWebInspector opens DevTools.
             var zoomChanges = windowsApp.Send(new PerformCommand(ShortcutCommand.ZoomIn, ContextFor(window, pageId)));
             var zoomAction = Assert.IsType<ApplyPageZoom>(Assert.Single(PlatformActionsIn(zoomChanges)));
@@ -382,7 +386,7 @@ public sealed partial class BrowserContractsTests {
             var quickChanges = windowsApp.Send(new PerformCommand(ShortcutCommand.NewQuickWindow, ContextFor(window, pageId)));
             Assert.IsType<OpenQuickWindow>(Assert.Single(PlatformActionsIn(quickChanges)));
             var privateChanges = windowsApp.Send(new PerformCommand(ShortcutCommand.OpenPageInPrivateWindow, ContextFor(window, pageId)));
-            Assert.Equal([new OpenPrivateWindow("https://example.com/")], PlatformActionsIn(privateChanges));
+            Assert.Equal([new OpenPrivateWindow(trackedAddress)], PlatformActionsIn(privateChanges));
         }
 
         // The Mac offers every one of the commands and Site Controls actions gated off on Windows.
@@ -398,6 +402,39 @@ public sealed partial class BrowserContractsTests {
                 Assert.NotEmpty(PlatformActionsIn(macApp.Send(new PerformSiteControlAction(action, ContextFor(macWindow, macPageId)))));
             }
         }
+    }
+
+    /// Reader's menu and shortcut act on the live article the window reports.
+    [Fact]
+    public void WindowsReaderRequiresAnOfferFromTheLiveDocument() {
+        var session = SavedSession().Document["session"]!;
+        using var device = new TestDevice(session, platform: DevicePlatform.Windows);
+        device.Register(EngineKind.Chromium, EngineCapability.Reader);
+        var space = SpaceId(session["spaces"]![0]!);
+        var tab = TabId(session["spaces"]![0]!, 0);
+        var window = device.Open(space, (space, tab));
+        var page = device.ShowPage(window, space, tab, PageSnapshot.Blank with { Url = "https://example.com/" });
+        var command = ShortcutCommand.ToggleReaderMode;
+        var choice = new MenuCommandChoice(command);
+        var nonArticle = new CommandPageFacts(HasDocument: true);
+
+        Assert.Empty(PlatformActionsIn(device.Send(new PerformCommand(command, ContextFor(window, page)))));
+        Assert.Empty(PlatformActionsIn(device.Send(new ChooseMenuEntry(choice, ContextFor(window, page, pageFacts: nonArticle)))));
+
+        var article = nonArticle with { CanToggleReaderMode = true };
+        Assert.Equal([new ToggleReaderMode(page)], PlatformActionsIn(device.Send(
+            new PerformCommand(command, ContextFor(window, page, pageFacts: article)))));
+
+        var active = article with { IsReaderModeActive = true };
+        var menus = device.Query(new AppMenu(window, page, active)).Rows.OfType<MenuSubmenuRow>();
+        foreach (var menu in new[] { ShortcutMenu.View, ShortcutMenu.Page }) {
+            var items = menus.Single(row => row.Title == new MenuShortcutMenuTitle(menu)).Items;
+            var toggle = Assert.Single(items.OfType<MenuToggleRow>(), row => row.Choice == choice);
+            Assert.True(toggle.IsEnabled);
+            Assert.True(toggle.IsChecked);
+        }
+        Assert.Equal([new ToggleReaderMode(page)], PlatformActionsIn(device.Send(
+            new ChooseMenuEntry(choice, ContextFor(window, page, pageFacts: active)))));
     }
 
     /// Published shortcut bindings include only commands the device's platform

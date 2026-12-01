@@ -1,9 +1,8 @@
 <script lang="ts">
     import { untrack } from "svelte";
 
-    import { motion as tokens } from "@crest/design";
-
     import { Presence } from "../../animation/Presence";
+    import { SurfaceFocus } from "../SurfaceFocus";
     import { PopoverModel, type PopoverProps } from "./PopoverModel.svelte";
     import { PopoverSide } from "./PopoverSide";
 
@@ -12,16 +11,17 @@
     const arrow = $derived(model.arrow);
 </script>
 
-<!-- It comes in as the Mac's popover does and goes at once, as the system popover crestPopover wraps does (D17). -->
 <div
     bind:this={model.panel}
     class={["crest-popover", props.className]}
     role="dialog"
+    tabindex="-1"
+    {@attach SurfaceFocus.hold(false)}
     aria-label={props.label}
     style:left="{model.place.left}px"
     style:top="{model.place.top}px"
     style:transform-origin={arrow?.origin}
-    in:Presence.transition|global={{ pose: { opacity: 0, scale: 0.96 }, timing: tokens.floatingPane }}
+    transition:Presence.surface|global={model.presence}
     {@attach model.mount}
 >
     {#if arrow}
@@ -42,5 +42,7 @@
             />
         </svg>
     {/if}
-    {@render props.children?.()}
+    <div class="crest-popover-content">
+        {@render props.children?.()}
+    </div>
 </div>

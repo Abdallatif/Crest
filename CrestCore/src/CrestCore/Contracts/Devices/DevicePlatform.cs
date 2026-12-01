@@ -58,6 +58,7 @@ public sealed class DevicePlatform {
         supportsQuitConfirmation: true,
         hasCommandKey: true,
         supportsDataPortability: true,
+        canRevokePreparedExportOnSpaceLock: true,
         supportsEditingSearchProviders: true,
         publishesSiteControlDocuments: false,
         signInScope: KeptSignInScope,
@@ -70,7 +71,8 @@ public sealed class DevicePlatform {
             holdsFirstWindow: true,
             showsOverWindow: false,
             showcaseOpensStartPage: false,
-            supportsManualEntry: true),
+            supportsManualEntry: true,
+            usesInstalledImportFolders: false),
         prompts: new PromptRules(
             refusesStrandedPagePrompts: false,
             answersOnlyThroughWindows: false,
@@ -94,7 +96,10 @@ public sealed class DevicePlatform {
             supportsSoftwareUpdates: true,
             supportsReleaseNotes: true,
             resetsChannelWhenRepackaged: true,
-            refusesOlderDisplayedVersion: true),
+            refusesOlderDisplayedVersion: true,
+            releasePagePlatform: "mac",
+            defaultReleasePageChannel: ReleasePageChannel.Development,
+            releasePageChannels: [ReleasePageChannel.Stable, ReleasePageChannel.Nightly, ReleasePageChannel.Development]),
         appearance: new AppearanceRules(
             drawsPreview: true,
             offersDesktopWindowChoices: true,
@@ -107,6 +112,7 @@ public sealed class DevicePlatform {
         sidebar: new SidebarRules(
             supportsCompactFloating: false,
             supportsWidgets: true,
+            usesCoreWidgetPreferences: false,
             revealsOnSpaceShortcut: true,
             drawsSurfaceMaterial: true,
             shapesCorners: true,
@@ -133,7 +139,10 @@ public sealed class DevicePlatform {
             supportsPictureInPictureWindow: true,
             supportsPerformanceSettings: true,
             startsAtDefaultZoom: true,
-            tracksOfferedWindowHandoffs: false));
+            requiresReaderFacts: false,
+            tracksOfferedWindowHandoffs: false,
+            renewsCrashBudgetOnLoadFinish: true,
+            requiresMainFrameForElementPicker: false));
 
     /// iPhone and iPad hold on under warning pressure and give back one page
     /// under critical pressure. Beyond that the system reclaims WebKit's page
@@ -187,6 +196,7 @@ public sealed class DevicePlatform {
         supportsQuitConfirmation: false,
         hasCommandKey: true,
         supportsDataPortability: true,
+        canRevokePreparedExportOnSpaceLock: true,
         supportsEditingSearchProviders: true,
         publishesSiteControlDocuments: false,
         signInScope: KeptSignInScope,
@@ -199,7 +209,8 @@ public sealed class DevicePlatform {
             holdsFirstWindow: false,
             showsOverWindow: false,
             showcaseOpensStartPage: true,
-            supportsManualEntry: false),
+            supportsManualEntry: false,
+            usesInstalledImportFolders: false),
         prompts: new PromptRules(
             refusesStrandedPagePrompts: false,
             answersOnlyThroughWindows: false,
@@ -223,7 +234,10 @@ public sealed class DevicePlatform {
             supportsSoftwareUpdates: false,
             supportsReleaseNotes: true,
             resetsChannelWhenRepackaged: false,
-            refusesOlderDisplayedVersion: false),
+            refusesOlderDisplayedVersion: false,
+            releasePagePlatform: "ios",
+            defaultReleasePageChannel: ReleasePageChannel.TestFlight,
+            releasePageChannels: [ReleasePageChannel.AppStore, ReleasePageChannel.TestFlight]),
         appearance: new AppearanceRules(
             drawsPreview: true,
             offersDesktopWindowChoices: false,
@@ -236,6 +250,7 @@ public sealed class DevicePlatform {
         sidebar: new SidebarRules(
             supportsCompactFloating: true,
             supportsWidgets: true,
+            usesCoreWidgetPreferences: false,
             revealsOnSpaceShortcut: false,
             drawsSurfaceMaterial: true,
             shapesCorners: true,
@@ -262,7 +277,10 @@ public sealed class DevicePlatform {
             supportsPictureInPictureWindow: false,
             supportsPerformanceSettings: false,
             startsAtDefaultZoom: true,
-            tracksOfferedWindowHandoffs: false));
+            requiresReaderFacts: false,
+            tracksOfferedWindowHandoffs: false,
+            renewsCrashBudgetOnLoadFinish: true,
+            requiresMainFrameForElementPicker: false));
 
     /// A Windows PC runs Crest's Chromium as the Mac does, so it gives back
     /// pages under pressure as the Mac does and its windows share one set of
@@ -271,16 +289,16 @@ public sealed class DevicePlatform {
     /// profiles is the Mac's alone so far, and no agent uses it.
     public static readonly DevicePlatform Windows = new(name: "windows", warningReleaseLimit: _ => 1,
         criticalReleaseLimit: eligible => Math.Max(1, (eligible + 1) / 2), keepsSetupDraft: false,
-        importsBrowsers: false,
+        importsBrowsers: true,
         sharesPagesAcrossWindows: true,
         forcesSetup: environment => environment.ForcesOnboardingWelcome || environment.ForcesDesktopSetup,
         offersAgents: false, filterConditions: [],
         engineConditions: ["env_chromium", "ext_ublock"],
-        downloadDestinations: [DownloadDestination.Open, DownloadDestination.RevealInExplorer],
+        downloadDestinations: [DownloadDestination.Open, DownloadDestination.RevealInExplorer, DownloadDestination.Share],
         primaryDownloadDestination: DownloadDestination.Open,
-        supportsBlankWindows: false,
+        supportsBlankWindows: true,
         supportsQuickWindows: true,
-        supportsSystemShare: false,
+        supportsSystemShare: true,
         supportsTabSharing: true,
         supportsTabTidying: false,
         supportsMultipleWindows: true,
@@ -313,7 +331,8 @@ public sealed class DevicePlatform {
         supportsStartingOnNewTab: false,
         supportsQuitConfirmation: true,
         hasCommandKey: false,
-        supportsDataPortability: false,
+        supportsDataPortability: true,
+        canRevokePreparedExportOnSpaceLock: false,
         supportsEditingSearchProviders: true,
         publishesSiteControlDocuments: true,
         signInScope: _ => PromptLabel.SignInScope,
@@ -326,7 +345,8 @@ public sealed class DevicePlatform {
             holdsFirstWindow: true,
             showsOverWindow: true,
             showcaseOpensStartPage: false,
-            supportsManualEntry: true),
+            supportsManualEntry: true,
+            usesInstalledImportFolders: true),
         prompts: new PromptRules(
             refusesStrandedPagePrompts: true,
             answersOnlyThroughWindows: true,
@@ -348,9 +368,12 @@ public sealed class DevicePlatform {
             protectsEndedReviewSpaces: true),
         updates: new UpdateRules(
             supportsSoftwareUpdates: true,
-            supportsReleaseNotes: false,
+            supportsReleaseNotes: true,
             resetsChannelWhenRepackaged: true,
-            refusesOlderDisplayedVersion: true),
+            refusesOlderDisplayedVersion: true,
+            releasePagePlatform: "windows",
+            defaultReleasePageChannel: ReleasePageChannel.Development,
+            releasePageChannels: [ReleasePageChannel.Development]),
         appearance: new AppearanceRules(
             drawsPreview: true,
             offersDesktopWindowChoices: true,
@@ -362,7 +385,8 @@ public sealed class DevicePlatform {
             changesAppIcon: false),
         sidebar: new SidebarRules(
             supportsCompactFloating: false,
-            supportsWidgets: false,
+            supportsWidgets: true,
+            usesCoreWidgetPreferences: true,
             revealsOnSpaceShortcut: true,
             drawsSurfaceMaterial: false,
             shapesCorners: false,
@@ -391,7 +415,10 @@ public sealed class DevicePlatform {
             supportsPictureInPictureWindow: false,
             supportsPerformanceSettings: false,
             startsAtDefaultZoom: false,
-            tracksOfferedWindowHandoffs: true),
+            requiresReaderFacts: true,
+            tracksOfferedWindowHandoffs: true,
+            renewsCrashBudgetOnLoadFinish: false,
+            requiresMainFrameForElementPicker: true),
         verifiesSpaceProtection: true);
 
     public static IReadOnlyList<DevicePlatform> All { get; } = [Desktop, Mobile, Windows];
@@ -556,8 +583,11 @@ public sealed class DevicePlatform {
     internal bool HasCommandKey { get; }
 
     /// Whether Advanced Settings offers importing and exporting browser data
-    /// and bookmarks files. The core's own rule, which no platform reads.
+    /// and exporting bookmarks. The core's own rule, which no platform reads.
     internal bool SupportsDataPortability { get; }
+
+    /// Whether the save flow can revoke a prepared export if a Space locks before the file is saved.
+    internal bool CanRevokePreparedExportOnSpaceLock { get; }
 
     /// Whether Settings lists every search provider, each opened to its
     /// shortcuts and options and edited, with the ways to add one and to
@@ -683,7 +713,7 @@ public sealed class DevicePlatform {
         bool listsSpacesInSettings, bool supportsStartingOnNewTab,
         bool supportsQuitConfirmation,
         bool hasCommandKey,
-        bool supportsDataPortability, bool supportsEditingSearchProviders,
+        bool supportsDataPortability, bool canRevokePreparedExportOnSpaceLock, bool supportsEditingSearchProviders,
         bool publishesSiteControlDocuments,
         Func<bool, PromptLabel> signInScope,
         bool listsSystemPermissions,
@@ -747,6 +777,7 @@ public sealed class DevicePlatform {
         SupportsQuitConfirmation = supportsQuitConfirmation;
         HasCommandKey = hasCommandKey;
         SupportsDataPortability = supportsDataPortability;
+        CanRevokePreparedExportOnSpaceLock = canRevokePreparedExportOnSpaceLock;
         SupportsEditingSearchProviders = supportsEditingSearchProviders;
         this.forcesSetup = forcesSetup;
         releaseLimits = new Dictionary<MemoryPressureLevel, Func<int, int>> {

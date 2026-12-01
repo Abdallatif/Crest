@@ -7,6 +7,7 @@ import {
     EnginePresentationResponder,
     MediaPlayback,
     MediaPlaybackState,
+    type MediaSessionAction,
     type MediaSessionChanged,
     MediaSessionDisposition,
     type MediaSessionEventDecision,
@@ -20,6 +21,7 @@ import {
     type PageState,
     type PageThemeChanged,
     type PageViewClosed,
+    PerformMediaAction,
 } from "@crest/contracts";
 import type { CrestCore } from "@crest/core-client";
 
@@ -31,6 +33,13 @@ export interface PageMediaSession {
     readonly playback: MediaPlaybackState;
     readonly audible: boolean;
     readonly muted: boolean;
+    readonly title: string | null;
+    readonly artist: string | null;
+    readonly album: string | null;
+    readonly artwork: Uint8Array | null;
+    readonly actions: readonly MediaSessionAction[];
+    readonly ordinal: bigint;
+    readonly dismissed: boolean;
 }
 
 /** The document identity Crest issued for what a page shows now, and the address it committed. */
@@ -77,11 +86,13 @@ export class PageMediaSessions extends EnginePresentationResponder<CrestCore> {
     private readonly sessions = new SvelteMap<string, PageMediaSession>();
     private readonly themes = new SvelteMap<string, BrandColor | null>();
     private readonly documents = new Map<string, IssuedDocument>();
+    private readonly pageSequences = new Map<string, bigint>();
     private readonly lastSequences = new Map<string, bigint>();
     private readonly sequenceOrder: string[] = [];
     private readonly retired = new Set<string>();
     private readonly ordinals = new Map<string, bigint>();
-    private readonly queues = new Map<string, Promise<void>>();
+    private readonly dismissed = new Set<string>();
+    private queue: Promise<void> = Promise.resolve();
     private readonly spectrumListeners = new Map<string, Set<SpectrumListener>>();
     private nextOrdinal = 1n;
 
@@ -110,6 +121,21 @@ export class PageMediaSessions extends EnginePresentationResponder<CrestCore> {
         void core.request(MuteMediaSession({ pageId, document: session.document, muted })).catch(() => false);
     }
 
+    /** Sends a transport action to the same document that offered it. */
+    public perform(core: CrestCore, pageId: string, document: string, action: MediaSessionAction): void {
+        const session = this.sessions.get(pageId);
+        if (session?.document !== document || !session.actions.includes(action)) return;
+        void core.request(PerformMediaAction({ pageId, document, action })).catch(() => false);
+    }
+
+    /** Withholds the card until the report arbitration sees a fresh play. */
+    public dismiss(pageId: string, document: string): void {
+        const session = this.sessions.get(pageId);
+        if (session?.document !== document) return;
+        this.dismissed.add(this.identity(pageId, document));
+        this.sessions.set(pageId, { ...session, dismissed: true });
+    }
+
     /**
      * Hears the engine's measure of the page's sound until the answer is
      * called. The first listener asks the engine to measure and the last one
@@ -128,11 +154,12 @@ export class PageMediaSessions extends EnginePresentationResponder<CrestCore> {
         };
     }
 
-    /** Issues a document for each live page that has none yet, and forgets the pages that are gone. */
-    public follow(core: CrestCore, pages: readonly PageState[]): void {
+    /** Starts observing this workspace's pages and forgets only pages that left the live read model. */
+    public follow(core: CrestCore, workspaceId: string, pages: readonly PageState[]): void {
         const live = new Set(pages.map((page) => page.id));
         for (const page of pages) {
-            if (page.live.url && !this.documents.has(page.id)) this.issue(core, page.id, page.live.url);
+            if (page.workspaceId === workspaceId && page.live.url && !this.documents.has(page.id))
+                this.issue(core, page.id, page.live.url);
         }
         for (const pageId of [...this.documents.keys(), ...this.sessions.keys(), ...this.themes.keys()]) {
             if (!live.has(pageId)) this.forget(pageId);
@@ -178,12 +205,7 @@ export class PageMediaSessions extends EnginePresentationResponder<CrestCore> {
     }
 
     public override mediaSessionChanged(report: MediaSessionChanged, core: CrestCore): void {
-        const queued = this.queues.get(report.pageId) ?? Promise.resolve();
-        const next = queued.then(() => this.receive(core, report));
-        this.queues.set(
-            report.pageId,
-            next.catch(() => undefined),
-        );
+        this.queue = this.queue.then(() => this.receive(core, report)).catch(() => undefined);
     }
 
     // #endregion
@@ -207,15 +229,15 @@ export class PageMediaSessions extends EnginePresentationResponder<CrestCore> {
 
     private forget(pageId: string): void {
         this.invalidate(pageId);
+        this.pageSequences.delete(pageId);
         this.themes.delete(pageId);
-        this.queues.delete(pageId);
         this.spectrumListeners.delete(pageId);
     }
 
     /** Asks the core what a report does, then publishes, clears or retires the page's session as it says. */
     private async receive(core: CrestCore, report: MediaSessionChanged): Promise<void> {
         const issued = this.documents.get(report.pageId);
-        if (!issued || report.document !== issued.document) return;
+        if (!issued || !report.document) return;
         if (report.document.length > PageMediaSessions.maximumDocumentLength) return;
         if (report.location.length > PageMediaSessions.maximumLocationLength) return;
         if (issued.location !== null && report.location !== issued.location) return;
@@ -223,6 +245,10 @@ export class PageMediaSessions extends EnginePresentationResponder<CrestCore> {
         const playback = PageMediaSessions.playbackStates[report.playback];
         const shown = this.sessions.get(report.pageId);
         const sequence = report.sequence < 0n ? 0n : report.sequence;
+        if (sequence <= (this.pageSequences.get(report.pageId) ?? 0n)) return;
+        // Every saved window receives reports for the shared engine pages.
+        // A window opening later can ask an already observed page for its session.
+        const previousKey = this.identity(report.pageId, issued.document);
         const decision = await core
             .query(
                 MediaSessionReport({
@@ -237,9 +263,9 @@ export class PageMediaSessions extends EnginePresentationResponder<CrestCore> {
                     identity: {
                         isRetired: this.retired.has(key),
                         lastSequence: this.lastSequences.get(key) ?? null,
-                        ordinal: this.ordinals.get(key) ?? null,
-                        isDismissed: false,
-                        previousPlayback: shown?.document === report.document ? shown.playback : null,
+                        ordinal: this.ordinals.get(key) ?? this.ordinals.get(previousKey) ?? null,
+                        isDismissed: this.dismissed.has(key) || this.dismissed.has(previousKey),
+                        previousPlayback: shown?.playback ?? null,
                     },
                     retainedIdentities: this.lastSequences.size,
                     nextOrdinal: this.nextOrdinal,
@@ -247,7 +273,13 @@ export class PageMediaSessions extends EnginePresentationResponder<CrestCore> {
             )
             .catch(() => null);
         // The page may have moved on while the core answered.
-        if (!decision?.accepted || this.documents.get(report.pageId)?.document !== report.document) return;
+        if (!decision?.accepted || this.documents.get(report.pageId) !== issued) return;
+        this.pageSequences.set(report.pageId, sequence);
+        if (report.document !== issued.document) {
+            this.documents.set(report.pageId, { document: report.document, location: issued.location });
+            if (this.dismissed.delete(previousKey)) this.dismissed.add(key);
+            this.ordinals.delete(previousKey);
+        }
         this.record(key, sequence, decision);
         if (decision.disposition === MediaSessionDisposition.Retire) this.retire(key);
         if (decision.disposition !== MediaSessionDisposition.Publish || decision.ordinal === null) {
@@ -256,11 +288,19 @@ export class PageMediaSessions extends EnginePresentationResponder<CrestCore> {
         }
         this.ordinals.set(key, decision.ordinal);
         this.nextOrdinal = decision.nextOrdinal;
+        if (decision.clearsDismissal) this.dismissed.delete(key);
         this.sessions.set(report.pageId, {
             document: report.document,
             playback,
             audible: report.audible,
             muted: report.muted,
+            title: report.title,
+            artist: report.artist,
+            album: report.album,
+            artwork: report.artwork,
+            actions: report.actions,
+            ordinal: decision.ordinal,
+            dismissed: this.dismissed.has(key),
         });
     }
 
@@ -270,6 +310,7 @@ export class PageMediaSessions extends EnginePresentationResponder<CrestCore> {
 
     private retire(key: string): void {
         this.ordinals.delete(key);
+        this.dismissed.delete(key);
         if (this.lastSequences.has(key)) this.retired.add(key);
     }
 
@@ -281,7 +322,10 @@ export class PageMediaSessions extends EnginePresentationResponder<CrestCore> {
         for (const expired of this.sequenceOrder.splice(0, Math.max(evicted, 0))) {
             this.lastSequences.delete(expired);
             this.retired.delete(expired);
-            this.ordinals.delete(expired);
+            if (![...this.sessions].some(([pageId, session]) => this.identity(pageId, session.document) === expired)) {
+                this.ordinals.delete(expired);
+                this.dismissed.delete(expired);
+            }
         }
     }
 

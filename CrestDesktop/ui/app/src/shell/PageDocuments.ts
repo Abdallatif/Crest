@@ -1,3 +1,5 @@
+import type { CopiedLink } from "@crest/contracts";
+
 import type { Session } from "../Session";
 import { WindowNotices } from "../WindowNotices";
 import { PageExportError } from "./PageExportError";
@@ -73,6 +75,17 @@ export class PageDocuments {
 
     // #endregion
 
+    // #region Actions - Sharing
+
+    /** Shares the page's Super Copy address, as the Mac's BrowserPage.sharePage does. */
+    public share(pageId: string, link: CopiedLink): void {
+        const { core, shell } = this.session;
+        const page = core.state.pages.get(pageId);
+        if (shell && page) void shell.share({ title: page.live.title ?? "", address: link });
+    }
+
+    // #endregion
+
     // #region Actions - Printing
 
     /** Prints the page `pageId` names through the engine's print preview over the window. */
@@ -100,7 +113,11 @@ export class PageDocuments {
     /** Says what failed, `summary`, and why, as one notice. */
     private postFailure(summary: string, error: unknown): void {
         const reason = error instanceof Error && error.message ? error.message : PageExportError.pageUnavailable;
-        WindowNotices.shared.post({ message: `${summary} ${reason}`, symbol: "exclamationmark.triangle" });
+        WindowNotices.shared.post({
+            message: `${summary} ${reason}`,
+            symbol: "exclamationmark.triangle",
+            announcesFailure: true,
+        });
     }
 
     // #endregion

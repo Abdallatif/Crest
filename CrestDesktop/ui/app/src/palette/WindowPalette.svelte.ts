@@ -1,6 +1,7 @@
 import { untrack } from "svelte";
 
 import {
+    type CommandPageFacts,
     type PaletteNativeOpenMove,
     type PaletteOrigin,
     PaletteSource,
@@ -56,6 +57,7 @@ export class WindowPalette implements PaletteHost {
     private readonly modifiers: HeldModifiers;
     private readonly window: HostWindow;
     private opensNewTab: boolean;
+    private startPageTabId: string | null = null;
 
     /** The handoff shared by the overlay and its address fields. */
     public readonly morph: PaletteMorph;
@@ -64,6 +66,8 @@ export class WindowPalette implements PaletteHost {
     public model = $state.raw<PaletteInteraction | null>(null);
 
     /** A request for the Start Page's own palette to start over, for the tab it names. */
+    private returnFocus: HTMLElement | null = null;
+
     public startPageFocus = $state.raw<StartPageFocus>({ tabId: null, count: 0 });
 
     /** Whether a palette shows over the window. */
@@ -74,6 +78,10 @@ export class WindowPalette implements PaletteHost {
     /** The exact opening mask supplied by the window's held keys. */
     public get held(): ShortcutModifiers {
         return this.modifiers.mask;
+    }
+
+    public get pageFacts(): CommandPageFacts | null {
+        return this.windowCommands.pageFacts;
     }
 
     // #endregion
@@ -99,6 +107,7 @@ export class WindowPalette implements PaletteHost {
         this.opensNewTab = false;
         this.morph = new PaletteMorph(session.appearance);
         $effect(() => this.dismissWhenMoved());
+        $effect.pre(() => this.promoteStartPage());
     }
 
     // #endregion
@@ -138,6 +147,8 @@ export class WindowPalette implements PaletteHost {
     private open(opensNewTab: boolean, text: string): void {
         const space = this.contents.space;
         if (!space) return;
+        const active = document.activeElement;
+        if (!this.model) this.returnFocus = active instanceof HTMLElement ? active : null;
         this.model?.close();
         this.opensNewTab = opensNewTab;
         this.model = new PaletteInteraction(
@@ -165,7 +176,10 @@ export class WindowPalette implements PaletteHost {
         const sources = state.workspaces.get(workspaceId)?.appPreferences.palette.sources ?? [];
         const offers = sources.some((entry) => entry.source === PaletteSource.pasteAndGo && entry.isEnabled);
         if (!shell || !offers) return;
-        void shell.readClipboardText().then((text) => model.offerPasteboard(text));
+        void shell
+            .readClipboardText()
+            .catch(() => null)
+            .then((text) => model.offerPasteboard(text));
     }
 
     /** Prepares a card's resting field while the pager keeps the card mounted. */
@@ -178,6 +192,13 @@ export class WindowPalette implements PaletteHost {
             surface: standIn ? PaletteSurface.preview : PaletteSurface.embedded,
         };
         return new PaletteInteraction(this, origin, "", !standIn);
+    }
+
+    private promoteStartPage(): void {
+        const tab = this.contents.tab;
+        if (tab?.surface === TabSurface.webPage && tab.id === this.startPageTabId)
+            void this.morph.promoteStartPage(tab.id);
+        this.startPageTabId = tab?.surface === TabSurface.startPage ? tab.id : null;
     }
 
     /** On a Start Page, New Tab puts the overlay away and gives the page's own palette the keyboard, starting over. */
@@ -199,7 +220,14 @@ export class WindowPalette implements PaletteHost {
         if (!model) return;
         model.close();
         this.model = null;
-        requestAnimationFrame(() => this.model === null && ShownPage.focus());
+        const previous = this.returnFocus;
+        this.returnFocus = null;
+        requestAnimationFrame(() => {
+            if (this.model) return;
+            const restorable = previous?.isConnected && previous !== document.body && !previous.closest("[inert]");
+            if (restorable) previous.focus({ preventScroll: true });
+            if (!restorable || document.activeElement !== previous) ShownPage.focus();
+        });
     }
 
     /** Puts an overlay model away, leaving the Start Page's own field in place. */
@@ -266,10 +294,8 @@ export class WindowPalette implements PaletteHost {
      * Opens the address in a Quick Window over this window, in the palette's
      * Space, the browser palette's one native opening, as the Mac's ⌥Return.
      */
-    public openNatively(move: PaletteNativeOpenMove): boolean {
-        if (!this.session.shell) return false;
-        this.window.openQuick(move.origin.spaceId, move.address);
-        return true;
+    public openNatively(move: PaletteNativeOpenMove): Promise<boolean> {
+        return this.window.openQuick(move.origin.spaceId, move.address);
     }
 
     /** Another Space or tab puts the overlay away. */

@@ -2,7 +2,7 @@
     import { untrack } from "svelte";
 
     import type { BrandColor, SpaceState, SplitGroupState, TabState } from "@crest/contracts";
-    import { motion as tokens } from "@crest/design";
+    import { entranceScale, motion as tokens } from "@crest/design";
 
     import { Presence } from "../animation/Presence";
     import type { Session } from "../Session";
@@ -25,6 +25,7 @@
         session,
         space,
         groupId,
+        branch,
         group,
         members,
         focusedId,
@@ -38,6 +39,7 @@
         session: Session;
         space: SpaceState;
         groupId: string;
+        branch: string;
         group: SplitGroupState | null;
         members: readonly TabState[];
         focusedId: string | null;
@@ -87,12 +89,13 @@
 <div
     class="sidebar-row folder-row split-header"
     style={SidebarRowMotion.placement(depth, true)}
-    role="button"
-    tabindex="0"
+    role="treeitem"
+    tabindex="-1"
+    aria-owns={branch}
     aria-expanded={!model.collapsed}
     aria-label={model.title}
     data-split-group={groupId}
-    {@attach sidebar.elements.mount(groupId)}
+    {@attach sidebar.elements.mount(groupId, model.selectionItem)}
     {...{ "aria-description": model.description }}
     onclick={(event) => model.click(event)}
     onkeydown={(event) => model.keyDown(event)}
@@ -115,16 +118,24 @@
             <span
                 class="split-emoji"
                 style:font-size="{glyph * 0.9}px"
-                in:Presence.transition={{ pose: { opacity: 0 }, timing: tokens.disclosure }}
-                out:Presence.transition={{ pose: { opacity: 0 }, timing: tokens.disclosure, pop: true }}
+                transition:Presence.transition={{
+                    pose: { opacity: 0, scale: entranceScale },
+                    timing: tokens.disclosure,
+                    pop: true,
+                    reduced: { opacity: 1, scale: 1 },
+                }}
             >
                 {slot.emoji}
             </span>
         {/each}
         {#each model.deckSlots as slot (slot.key)}
             <span
-                in:Presence.transition={{ pose: { opacity: 0 }, timing: tokens.disclosure }}
-                out:Presence.transition={{ pose: { opacity: 0 }, timing: tokens.disclosure, pop: true }}
+                transition:Presence.transition={{
+                    pose: { opacity: 0, scale: entranceScale },
+                    timing: tokens.disclosure,
+                    pop: true,
+                    reduced: { opacity: 1, scale: 1 },
+                }}
             >
                 <span class="split-deck" style:width="{glyph * 1.45}px" style:height="{glyph}px">
                     {#each model.deckEntries as entry (entry.member.id)}
@@ -144,6 +155,8 @@
     <button
         type="button"
         class="split-header-actions"
+        data-roving-action
+        aria-haspopup="menu"
         aria-label={model.actionsLabel}
         title={model.actionsLabel}
         onclick={(event) => model.openActions(event)}

@@ -27,6 +27,7 @@ export interface SplitRowView {
 export interface SidebarPageHost {
     isMarked(item: string): boolean;
     isHeld(item: string): boolean;
+    isAnnouncedSelected(item: string, isShown: boolean): boolean;
     isLifted(tabId: string): boolean;
     isGapAt(section: TabPlacement, folderId: string | null, beforeRow: string | null): boolean;
     isTabLoaded(tabId: string): boolean;
@@ -95,6 +96,11 @@ export class SidebarPageView {
 
     /** Count of unlifted pinned tabs for column balancing. */
     public readonly pinnedCount: number;
+
+    public get pinSlotCount(): number {
+        const gap = this.lift?.aim?.gap;
+        return this.pinnedCount + Number(!this.lift?.refusal && gap?.section.isGrid === true);
+    }
 
     /** Whether the pinned grid should render (has pins or an active drag). */
     public readonly showsPins: boolean;
@@ -207,6 +213,11 @@ export class SidebarPageView {
         return this.live && this.host.isHeld(item);
     }
 
+    /** Whether assistive technology hears `item` as selected; `isShown` says whether it is the shown tab. */
+    public announcedSelected(item: string, isShown: boolean): boolean {
+        return this.live ? this.host.isAnnouncedSelected(item, isShown) : isShown;
+    }
+
     /** Whether `tabId` is currently carried by an active drag lift. */
     public isLifted(tabId: string): boolean {
         return this.live && this.host.isLifted(tabId);
@@ -214,7 +225,7 @@ export class SidebarPageView {
 
     /** Whether the drag lift currently aims at the insertion gap described by its coordinates. */
     public gapAt(section: TabPlacement, folderId: string | null, beforeRow: string | null): boolean {
-        return this.live && this.host.isGapAt(section, folderId, beforeRow);
+        return this.live && !this.lift?.refusal && this.host.isGapAt(section, folderId, beforeRow);
     }
 
     /** Whether `tabId` is resident or holds a live engine page. */

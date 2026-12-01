@@ -3,8 +3,10 @@
 
     import { motion as tokens } from "@crest/design";
 
-    import { Presence } from "../../animation/Presence";
+    import { Timed } from "../../animation/Timed";
+    import { ChromeButtonPress } from "../../shell/ChromeButtonPress";
     import SymbolIcon from "../../SymbolIcon.svelte";
+    import { SettingsRowTitle } from "./SettingsRowTitle";
 
     /**
      * CrestSettingRow: the title, and the subtitle under it, on the left, and
@@ -34,6 +36,9 @@
         /** Opens the row's menu where the person asked for it. */
         onContextMenu?: (event: MouseEvent) => void;
     } = $props();
+
+    const titleId = $props.id();
+    SettingsRowTitle.provide(titleId);
 </script>
 
 {#snippet text(content: string | Snippet)}
@@ -45,16 +50,22 @@
 <div class="settings-row" data-testid={testId ?? undefined} oncontextmenu={onContextMenu}>
     <div class="settings-row-text">
         <span class="settings-row-title">
-            {#if htmlFor}<label for={htmlFor}>{@render text(title)}</label>{:else}{@render text(title)}{/if}
-            {#if onReset}
+            {#if htmlFor}
+                <label id={titleId} for={htmlFor}>{@render text(title)}</label>
+            {:else}
+                <span id={titleId}>{@render text(title)}</span>
+            {/if}
+            {#if onReset !== undefined && !accessory}
                 <button
                     type="button"
-                    class="settings-row-reset"
+                    class="settings-row-reset settings-row-reset-slot"
+                    class:shown={onReset}
+                    inert={!onReset}
+                    style:transition={Timed.transitionStyle("opacity", tokens.surface)}
                     aria-label="Reset to Default"
                     title="Reset to Default"
                     onclick={onReset}
-                    in:Presence.transition|global={{ pose: { opacity: 0 }, timing: tokens.surface }}
-                    out:Presence.transition={{ pose: { opacity: 0 }, timing: tokens.surface }}
+                    {@attach ChromeButtonPress.surface}
                 >
                     <SymbolIcon name="arrow.counterclockwise" size={10} strokeWidth={2.75} />
                 </button>

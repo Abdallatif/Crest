@@ -13,6 +13,7 @@ import { SetupLauncher } from "../setup/SetupLauncher.svelte";
 import { SpaceQuestions } from "../spaces/SpaceQuestions.svelte";
 import { RecentTabHold } from "../switcher/RecentTabHold.svelte";
 import type { TabPictures } from "../switcher/TabPictures";
+import { ReleasePages } from "../updates/ReleasePages";
 import { UtilityPresentation } from "../utilities/UtilityPresentation.svelte";
 import { WindowClipboard } from "../WindowClipboard";
 import { ClearUndo } from "./ClearUndo";
@@ -31,8 +32,10 @@ import { PopupWindowPresentation } from "./PopupWindowPresentation.svelte";
 import { ProfilePlacements } from "./ProfilePlacements.svelte";
 import { WindowPrompts } from "./prompts/WindowPrompts.svelte";
 import { ProtectedMediaNotices } from "./ProtectedMediaNotices.svelte";
-import { PutAwayPages } from "./PutAwayPages.svelte";
 import { WindowQuestions } from "./questions/WindowQuestions.svelte";
+import { WindowReaderMode } from "./ReaderMode/WindowReaderMode.svelte";
+import { ArchivedPageSharing } from "./ScreenSharing/ArchivedPageSharing.svelte";
+import { WindowShareSources } from "./ScreenSharing/WindowShareSources.svelte";
 import { SidebarMenus } from "./Sidebar/SidebarMenus";
 import { WindowSidebar } from "./Sidebar/WindowSidebar.svelte";
 import { SiteControlsRequests } from "./SiteControl/SiteControlsRequests.svelte";
@@ -111,6 +114,7 @@ export class BrowserWindowModel implements CardHost {
 
     /** The bars the engine raised over the window's pages. */
     public readonly infoBars: WindowInfoBars;
+    public readonly shareSources: WindowShareSources;
 
     /** The find sessions owned by this window. */
     public readonly finds: WindowFindPages;
@@ -214,6 +218,18 @@ export class BrowserWindowModel implements CardHost {
         return this.projection.spaces;
     }
 
+    /** The visible profile whose completed files can be named in a notice. */
+    public get downloadNoticeProfileId(): string | null {
+        const shown = this.projection.space;
+        if (!shown || this.isPrivate) return null;
+        const spaces = [...this.session.state.workspaces.values()]
+            .filter((workspace) => !workspace.kind.isPrivate)
+            .flatMap((workspace) => [...workspace.spaces.values()]);
+        return spaces.some((space) => space.profileId === shown.profileId && this.projection.isLocked(space))
+            ? null
+            : shown.profileId;
+    }
+
     /** Downloads from the core read model, which drive the flights. */
     public get liveDownloads(): Session["core"]["state"]["downloads"] {
         return this.session.state.downloads;
@@ -242,7 +258,9 @@ export class BrowserWindowModel implements CardHost {
         const pageFinds = new WindowFindPages(opened);
         const pageZoom = new PageZoom(opened.core);
         const spaceQuestions = new SpaceQuestions(opened, windowQuestions);
-        new PutAwayPages(opened);
+        const processFailures = new WindowProcessFailures(opened);
+        const projection = new WindowSpaceState(source, opened, contents, spaceQuestions, processFailures);
+        const reader = new WindowReaderMode(opened, projection);
         new WindowPrompts(opened, windowQuestions, downloads);
         const commandContext = new WindowCommandContext(
             opened,
@@ -252,6 +270,7 @@ export class BrowserWindowModel implements CardHost {
             utilities,
             pageFinds,
             pageZoom,
+            reader,
         );
         const windowMenus = new CoreMenuPresenter(
             opened,
@@ -282,9 +301,9 @@ export class BrowserWindowModel implements CardHost {
             recentTabs,
             untrack(() => source.menuLayer),
         );
-        const processFailures = new WindowProcessFailures(opened);
         const infoBars = new WindowInfoBars(opened);
-        const projection = new WindowSpaceState(source, opened, contents, spaceQuestions, processFailures);
+        this.shareSources = new WindowShareSources(opened);
+        new ArchivedPageSharing(opened);
         new ProfilePlacements(opened, projection);
         // A window a page here asks for, such as a sign-in popup, opens as a
         // Quick Window over this one; a Quick Window presents its own page's.
@@ -293,7 +312,7 @@ export class BrowserWindowModel implements CardHost {
         new WindowActionPerformer(opened, {
             window: new HostWindow(opened),
             contents,
-            pages: new HostPages(opened, contents, pageFinds),
+            pages: new HostPages(opened, pageFinds),
             documents: new PageDocuments(opened),
             zoom: pageZoom,
             sidebar: windowSidebar,
@@ -310,9 +329,11 @@ export class BrowserWindowModel implements CardHost {
             files: new LocalDocuments(opened),
             siteControls: SiteControlsRequests.of(opened),
             cosmetics,
+            reader,
             editing,
             guide: new WindowGuide(opened, contents),
         });
+        if (opened.shell && opened.role.savesWindow) void new ReleasePages(opened).showDue();
         const { pictures } = new WindowPagePictures(projection);
         this.currentBindings = $derived(this.session.state.shortcuts?.bindings);
 
@@ -334,7 +355,12 @@ export class BrowserWindowModel implements CardHost {
                 );
             },
         });
-        new WindowEngineReports(projection, pageFinds, linkHover, windowPeek, pictures, [processFailures, infoBars]);
+        new WindowEngineReports(projection, pageFinds, linkHover, windowPeek, pictures, [
+            processFailures,
+            infoBars,
+            reader,
+            this.shareSources,
+        ]);
         new ProtectedMediaNotices(opened, projection, windowPeek);
 
         this.downloads = downloads;

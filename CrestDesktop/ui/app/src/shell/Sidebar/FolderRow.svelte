@@ -1,5 +1,6 @@
 <script lang="ts">
     import type { FolderState } from "@crest/contracts";
+    import { glyphs } from "@crest/design";
 
     import SymbolIcon from "../../SymbolIcon.svelte";
     import FolderArtwork from "../FolderArtwork.svelte";
@@ -21,6 +22,7 @@
      */
     let {
         folder,
+        branch,
         expanded,
         elements,
         tabCount,
@@ -39,6 +41,7 @@
         onRenamed,
     }: {
         folder: FolderState;
+        branch: string | undefined;
         expanded: boolean;
         elements: SidebarElements;
         tabCount: number;
@@ -78,10 +81,12 @@
     });
 </script>
 
-<!-- svelte-ignore a11y_role_supports_aria_props -->
 <div
-    role="button"
-    tabindex="0"
+    role="treeitem"
+    tabindex="-1"
+    aria-label={folder.title}
+    aria-expanded={expanded}
+    aria-owns={branch}
     class={`sidebar-row folder-row${folder.isGroup ? " group-row" : ""}${hasTabsToClose ? " has-close-all" : ""}${marked ? " unit-selected" : ""}${lifted ? " lifted" : ""}${insertsBefore ? " drop-before" : ""}${aimedInto ? " drop-into" : ""}`}
     style={SidebarRowMotion.placement(depth, false)}
     style:--folder-tint={model.tint}
@@ -118,12 +123,13 @@
         <button
             type="button"
             class="row-close folder-close-all"
+            data-roving-action
             aria-label={model.closeName}
             title={model.closing.tooltip}
             onpointerdown={(event) => model.closePressed(event)}
             onclick={(event) => model.closeClicked(event)}
         >
-            <SymbolIcon name={model.closing.symbol} size={12} />
+            <SymbolIcon name={model.closing.symbol} role={glyphs.rowClose} />
         </button>
     {/if}
 </div>

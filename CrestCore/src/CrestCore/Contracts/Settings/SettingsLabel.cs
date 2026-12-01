@@ -502,6 +502,17 @@ public sealed class SettingsLabel {
     /// The button that removes a provider the person added, in its editor.
     public static readonly SettingsLabel RemoveProvider = new(name: "removeProvider", text: "Remove Provider");
 
+    /// The directions in Import & Export while any of its Spaces is locked.
+    public static readonly SettingsLabel UnlockSpacesToExport = new(name: "unlockSpacesToExport",
+        text: "Unlock these Spaces to export their tabs and history.");
+
+    public static readonly SettingsLabel ImportedBrowserData =
+        new(name: "importedBrowserData", text: "Imported %@.");
+    public static readonly SettingsLabel ImportedOneHistoryEntry =
+        new(name: "importedOneHistoryEntry", text: "%lld history entry");
+    public static readonly SettingsLabel ImportedHistoryEntries =
+        new(name: "importedHistoryEntries", text: "%lld history entries");
+
     public static IReadOnlyList<SettingsLabel> All { get; } = [
         Instant, Milliseconds, ClearLearnedChoicesQuestion, ClearLearnedChoicesMessage, ClearLearnedChoices,
         Customized, FilterListUpdateFailed, FilterListUpdating, FilterListNotYetUpdated, FilterListUpdateNow,
@@ -526,7 +537,8 @@ public sealed class SettingsLabel {
         AddProviderEllipsis, RestoreDefaultsEllipsis, RestoreProvidersQuestion, RestoreProvidersMessage, RestoreDefaults,
         EditEllipsis, EditShortcuts, Automatic, AddProvider, EditProvider, Shortcuts, UseBuiltInShortcuts,
         SeparateShortcutsWithCommas, ProviderKind, ProviderName, SearchUrl, SuggestionsUrl, Optional, ProviderColor,
-        SearchWordsPlaceholder, RemoveProvider
+        SearchWordsPlaceholder, RemoveProvider, UnlockSpacesToExport,
+        ImportedBrowserData, ImportedOneHistoryEntry, ImportedHistoryEntries
     ];
 
     #endregion

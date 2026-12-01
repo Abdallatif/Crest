@@ -1,10 +1,12 @@
 <script lang="ts">
     import type { PracticeAction } from "@crest/contracts";
 
+    import { LayoutMotion } from "../animation/LayoutMotion.svelte";
     import { Presence } from "../animation/Presence";
     import type { Session } from "../Session";
     import type { MenuLayer } from "../shell/ContextMenu/MenuLayer.svelte";
     import CrestMark from "../shell/CrestMark.svelte";
+    import { RovingFocus } from "../shell/RovingFocus";
     import SymbolIcon from "../SymbolIcon.svelte";
     import Fits from "./Fits.svelte";
     import { GettingStartedGuide } from "./GettingStartedGuide.svelte";
@@ -33,6 +35,13 @@
 
     const layout = new GuideStageLayout();
     const guide = $derived(GettingStartedGuide.forTab(session, tabId));
+    let practiceWindow: HTMLDivElement | undefined = $state();
+    new LayoutMotion({
+        element: () => practiceWindow,
+        track: () => guide.chapter,
+        timing: () => layout.stageTiming,
+        leadingOrigin: true,
+    });
 </script>
 
 {#snippet actionButton(action: PracticeAction)}
@@ -78,21 +87,32 @@
 
 {#snippet lessonStack()}{@render actions()}{@render nextButton()}{/snippet}
 
-<div class="getting-started" data-testid="getting-started" {@attach (element) => layout.measure(element)}>
+<section
+    class="getting-started"
+    aria-label={guide.title}
+    data-testid="getting-started"
+    {@attach (element) => layout.measure(element)}
+>
     <div class="guide-column" style:padding="{layout.padding}px" style:max-width="1240px">
         <header class="guide-masthead">
             <CrestMark size={24} />
-            <span class="guide-masthead-title">{guide.title}</span>
+            <h1 class="guide-masthead-title">{guide.title}</h1>
             <button type="button" class="guide-plain-button" data-testid="guide-reset" onclick={() => guide.reset()}>
                 <SymbolIcon name="arrow.counterclockwise" size={13} />{guide.resetPracticeTitle}
             </button>
         </header>
 
-        <div class="guide-chapters" role="tablist" aria-label={guide.chaptersLabel}>
+        <div
+            class="guide-chapters"
+            {@attach RovingFocus.spaces.attach()}
+            role="tablist"
+            aria-label={guide.chaptersLabel}
+        >
             {#each guide.chapters as option (option.name)}
                 <button
                     type="button"
                     role="tab"
+                    tabindex="-1"
                     aria-selected={guide.isSelectedChapter(option)}
                     aria-label={option.pickerTitle}
                     data-testid="guide-chapter-{option.name}"
@@ -111,8 +131,7 @@
                     class="guide-instructions"
                     style:width="{layout.instructionsBoxWidth()}px"
                     style:height="{layout.instructionsBoxHeight()}px"
-                    in:Presence.transition={{ pose: { opacity: 0 }, timing: layout.fadeTiming }}
-                    out:Presence.transition={{ pose: { opacity: 0 }, timing: layout.fadeTiming }}
+                    transition:Presence.transition={{ pose: { opacity: 0 }, timing: layout.fadeTiming }}
                 >
                     <div class="guide-heading">
                         <h1>{guide.chapter.title}</h1>
@@ -130,12 +149,12 @@
                 </div>
             {/if}
             <div
+                bind:this={practiceWindow}
                 class="guide-window-place"
                 style:left="{layout.windowX(guide.chapter)}px"
                 style:top="{layout.windowY(guide.chapter)}px"
                 style:width="{layout.windowWidth(guide.chapter)}px"
                 style:height="{layout.height}px"
-                style:transition={layout.windowPlaceTransition}
             >
                 {#if guide.practice}
                     {#key guide.practice}
@@ -144,7 +163,6 @@
                             {menuLayer}
                             chapter={guide.chapter}
                             width={layout.windowWidth(guide.chapter)}
-                            transition={layout.stageTiming}
                         />
                     {/key}
                 {/if}
@@ -167,4 +185,4 @@
             {/if}
         </footer>
     </div>
-</div>
+</section>

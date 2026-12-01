@@ -1,6 +1,7 @@
 import { untrack } from "svelte";
 
 import {
+    type CommandContext,
     type CopiedLink,
     type ExtensionAction,
     PageExtensions,
@@ -18,9 +19,10 @@ import type { Session } from "../../Session";
 import { WindowNotices } from "../../WindowNotices";
 import type { WaitingPermission } from "../prompts/WaitingPermission";
 import { WindowPrompts } from "../prompts/WindowPrompts.svelte";
+import { WindowCommands } from "../WindowCommands";
 import { AcceptedSiteAction } from "./AcceptedSiteAction";
 import { SiteCertificate, type SiteCertificateSource } from "./SiteCertificate.svelte";
-import { SiteControlsRequests } from "./SiteControlsRequests.svelte";
+import { type QrCodeRequest, SiteControlsRequests } from "./SiteControlsRequests.svelte";
 
 // #region Types
 
@@ -67,11 +69,12 @@ export class SiteControlsPopover {
     public prepared: PreparedAnswer<SiteControls> | null;
 
     /** The link the panel shows as a QR code in place of its controls, or null on its first page. */
-    public qrLink: CopiedLink | null;
+    private qr = $state.raw<QrCodeRequest | null>(null);
 
-    /** Whether the open panel takes the keyboard, as it does when the person opened it. */
-    public get takesFocus(): boolean {
-        return !this.openedForRequest;
+    public get qrLink(): CopiedLink | null {
+        void this.session.coreVersion;
+        const qr = this.qr;
+        return qr && new AcceptedSiteAction(this.session.core, qr.target).isCurrent ? qr.link : null;
     }
 
     /** The permission request waiting on the address field's page, which the panel shows under its header. */
@@ -102,7 +105,6 @@ export class SiteControlsPopover {
         this.pageId = $derived(this.source.page?.id ?? null);
         this.preparedExtensions = [];
         this.prepared = $state.raw(null);
-        this.qrLink = $state.raw(null);
         this.certificate = new SiteCertificate(session, source);
         $effect(() => {
             void this.pageId;
@@ -184,9 +186,9 @@ export class SiteControlsPopover {
      */
     private openQrCode(requests: SiteControlsRequests, pageId: string | null, canOpen: boolean): void {
         if (!pageId || !canOpen) return;
-        const link = requests.takeQrCode(pageId);
-        if (!link) return;
-        this.qrLink = link;
+        const qr = requests.takeQrCode(pageId);
+        if (!qr || !new AcceptedSiteAction(this.session.core, qr.target).isCurrent) return;
+        this.qr = qr;
         this.openedForRequest = false;
         if (this.prepared || this.opening) return;
         void this.prepare(++this.generation);
@@ -194,7 +196,7 @@ export class SiteControlsPopover {
 
     /** Goes back from the QR code to the panel's controls. */
     public showControls(): void {
-        this.qrLink = null;
+        this.qr = null;
     }
 
     /** The request drawn in the current panel, if one has reached the screen. */
@@ -218,8 +220,17 @@ export class SiteControlsPopover {
 
     /** A fresh Escape puts Site Controls away where a menu is not taking the keyboard. */
     public keyDown(event: KeyboardEvent, menuOpen: boolean): void {
-        if (SpecialKey.escape.matches(event) && !event.repeat && !event.isComposing && !menuOpen)
-            this.dismiss(this.visibleRequest());
+        if (
+            event.defaultPrevented ||
+            !SpecialKey.escape.matches(event) ||
+            event.repeat ||
+            event.isComposing ||
+            menuOpen
+        )
+            return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.dismiss(this.visibleRequest());
     }
 
     /** Outside clicks dismiss the request visible at the press, once released outside the panel. */
@@ -275,7 +286,12 @@ export class SiteControlsPopover {
         this.openedForRequest = false;
         this.prepared = null;
         this.preparedExtensions = [];
-        this.qrLink = null;
+        this.qr = null;
+    }
+
+    /** The address field's page as the window's existing page commands see it. */
+    public context(pageId: string): CommandContext | null {
+        return WindowCommands.of(this.session)?.context.forPage(pageId) ?? null;
     }
 
     /** The query the open surface keeps current while it is mounted. */
@@ -285,6 +301,7 @@ export class SiteControlsPopover {
                   windowId: this.session.windowId,
                   pageId: this.pageId,
                   hasCertificate: this.certificate.hasCertificate,
+                  pageFacts: this.context(this.pageId)?.pageFacts ?? null,
               })
             : null;
     }
@@ -329,7 +346,10 @@ export class SiteControlsPopover {
             this.close();
             if (!(error instanceof CoreRejection)) WindowNotices.shared.postFailure(ToastNotice.unavailable.text);
         } finally {
-            if (this.generation === generation) this.opening = false;
+            if (this.generation === generation) {
+                this.opening = false;
+                if (!this.prepared) this.qr = null;
+            }
         }
     }
 

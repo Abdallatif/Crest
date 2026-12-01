@@ -1,6 +1,8 @@
 import { untrack } from "svelte";
 import type { Attachment } from "svelte/attachments";
 
+import { DesignMotion } from "@crest/contracts";
+
 import { MenuKey } from "./MenuKey";
 import type { MenuLine } from "./MenuLine";
 import { MenuPanel } from "./MenuPanel.svelte";
@@ -13,6 +15,8 @@ export interface MenuPoint {
     readonly clientY: number;
     /** Whether the menu ends at the point rather than starts there, as a pop-up button's menu meets the button's trailing edge. */
     readonly endsAtPoint?: boolean;
+    /** The control or row whose menu this is, when it has a spoken name. */
+    readonly label?: string;
 }
 
 // #endregion
@@ -31,13 +35,6 @@ export interface MenuPoint {
  * whatever opens a menu in it.
  */
 export class MenuLayer {
-    // #region Static Variables
-
-    /** How long the pointer rests on a row before its submenu opens, or another closes, as Windows waits. */
-    private static readonly hoverDelay = 180;
-
-    // #endregion
-
     // #region Variables
 
     /** Where the open menu was asked for, or null while none shows. */
@@ -55,6 +52,11 @@ export class MenuLayer {
     /** Whether a menu shows, which keeps a floating sidebar out and the window's keys away. */
     public get isOpen(): boolean {
         return this.origin !== null;
+    }
+
+    /** What a root menu opened from; a submenu names its owning row. */
+    public get label(): string {
+        return this.origin?.label || this.restoreFocus?.getAttribute("aria-label") || "Context menu";
     }
 
     // #endregion
@@ -136,7 +138,13 @@ export class MenuLayer {
                 const origin = this.origin;
                 const parent = this.panels[panel.depth - 1] ?? null;
                 queueMicrotask(() => {
-                    if (origin && panel.element === element && element.isConnected) panel.arrange(origin, parent);
+                    if (
+                        origin &&
+                        this.panels[panel.depth] === panel &&
+                        panel.element === element &&
+                        element.isConnected
+                    )
+                        panel.arrange(origin, parent);
                 });
                 return () => {
                     if (panel.element === element) panel.element = null;
@@ -148,7 +156,10 @@ export class MenuLayer {
     public openSubmenu(panel: MenuPanel, index: number, lines: readonly MenuLine[], highlightsFirst: boolean): void {
         const open = this.panelAfter(panel);
         if (open?.from === index) {
-            if (highlightsFirst) open.highlight(open.first());
+            if (highlightsFirst) {
+                open.element?.focus({ preventScroll: true });
+                open.highlight(open.first());
+            }
             return;
         }
         this.panels = [
@@ -185,15 +196,21 @@ export class MenuLayer {
     // #region Actions - Pointer
 
     /** The pointer came onto row `index` of `panel`: it highlights, and once it rests, its submenu opens or another closes. */
-    public hover(panel: MenuPanel, index: number): void {
+    public hover(panel: MenuPanel, index: number, event: PointerEvent): void {
         clearTimeout(this.hoverTimer);
+        if (this.panels[panel.depth] !== panel) return;
         const line = panel.lines[index];
-        if (!line.isChoosable) {
-            panel.highlighted = -1;
-            return;
-        }
-        panel.highlight(index);
-        this.hoverTimer = setTimeout(() => line.rest(panel, index), MenuLayer.hoverDelay);
+        const open = this.panelAfter(panel);
+        const aims = open?.from !== index && panel.aimsAt(open, event);
+        const dwell = aims ? DesignMotion.submenuAimMilliseconds : DesignMotion.submenuRestMilliseconds;
+        if (!aims) panel.highlighted = line.isChoosable ? index : -1;
+        this.hoverTimer = setTimeout(() => {
+            if (this.panels[panel.depth] !== panel) return;
+            panel.highlighted = line.isChoosable ? index : -1;
+            if (line.isChoosable) line.rest(panel, index);
+            else this.closeDeeper(panel);
+            panel.track(event);
+        }, dwell);
     }
 
     /** The pointer left `panel`: the innermost panel lets its highlight go. */

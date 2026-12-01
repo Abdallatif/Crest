@@ -13,8 +13,10 @@ import type {
 import type { Session } from "../../Session";
 import { SpaceAccess } from "../../spaces/SpaceAccess";
 import { BlockedPopups, type PagePopupNotice } from "../BlockedPopups";
+import { ReaderModeControl } from "../ReaderMode/ReaderModeControl";
 import { SiteControlsPopover, type SiteControlsPopoverSource } from "../SiteControl/SiteControlsPopover.svelte";
 import { WindowCommands } from "../WindowCommands";
+import { PageAddressLoads } from "./PageAddressLoads.svelte";
 
 /** Reactive inputs supplied to the sidebar or card address bar. */
 export interface PageAddressSource {
@@ -45,9 +47,17 @@ export class PageAddressModel implements SiteControlsPopoverSource {
 
     private readonly session: Session;
     private readonly source: PageAddressSource;
+    private readonly loads: PageAddressLoads | undefined;
 
     /** The popover controller preparing Site Controls answers and certificate review. */
     public readonly popover: SiteControlsPopover;
+
+    /** The Reader command belongs to the live, unlocked address this field shows. */
+    public readonly reader = $derived.by(() => {
+        const page = this.source.page;
+        const context = WindowCommands.of(this.session)?.context;
+        return page && context && !this.shownLocked ? new ReaderModeControl(this.session, context, page.id) : null;
+    });
 
     /** Whether the Space this address belongs to is currently locked. */
     public readonly shownLocked = $derived.by(() => {
@@ -120,6 +130,12 @@ export class PageAddressModel implements SiteControlsPopoverSource {
         return !this.shownLocked && Boolean(this.source.page?.live.isLoading);
     }
 
+    /** The length of the address fill, as a fraction of the field. */
+    public get progress(): number {
+        const page = this.source.page;
+        return page && !this.shownLocked ? (this.loads?.fill(page) ?? 0) : 0;
+    }
+
     /** Whether the Site Controls popover should be rendered now. */
     public get showsSiteControlPanel(): boolean {
         return Boolean(this.siteControlPage && this.popover.prepared);
@@ -146,6 +162,7 @@ export class PageAddressModel implements SiteControlsPopoverSource {
     public constructor(session: Session, source: PageAddressSource) {
         this.session = session;
         this.source = source;
+        this.loads = PageAddressLoads.withinWindow();
         this.popover = untrack(() => new SiteControlsPopover(session, this));
     }
 

@@ -44,7 +44,7 @@
 <script lang="ts">
     import { untrack } from "svelte";
 
-    import { type SidebarList, TabPlacement } from "@crest/contracts";
+    import { MenuLabel, SidebarChromeLabel, type SidebarList, TabPlacement } from "@crest/contracts";
 
     import { BrandColorStyle } from "../../appearance/BrandColorStyle";
     import { Portal } from "../../Portal";
@@ -56,11 +56,15 @@
     import UtilityList from "../../utilities/UtilityList.svelte";
     import { ChromeBarTransition } from "../ChromeBarTransition";
     import ChromeButton from "../ChromeButton.svelte";
+    import { ChromeButtonPress } from "../ChromeButtonPress";
     import { PinnedExtensionStrip } from "../ExtensionActions";
     import NavigationButtons from "../NavigationButtons.svelte";
     import { ColorPicker, EmojiPicker, Popover } from "../pickers";
     import { PreviewState } from "../PreviewState.svelte";
+    import { RovingFocus } from "../RovingFocus";
     import SidebarScrollAffordance from "../SidebarScrollAffordance.svelte";
+    import { SidebarScrollAffordanceModel } from "../SidebarScrollAffordanceModel.svelte";
+    import SidebarWidgets from "../SidebarWidgets/SidebarWidgets.svelte";
     import SplitGroupHeader from "../SplitGroupHeader.svelte";
     import TabPreviewLayer from "../TabPreview.svelte";
     import CurrentTabsDivider from "./CurrentTabsDivider.svelte";
@@ -101,6 +105,8 @@
         previews,
     }: SidebarProps = $props();
 
+    const outlineId = $props.id();
+    const scrollPositions = new Map<string, number>();
     const model = new SidebarModel(
         untrack(() => session),
         untrack(() => browsing),
@@ -141,6 +147,7 @@
 
 <!-- One Space's page of the sidebar, as the Mac's BrowserSidebarSpacePage: its pins, its header and its tabs. -->
 {#snippet renderPage(pageSpace: SpaceState, isLive: boolean)}
+    {@const pageSpaceId = pageSpace.id}
     {@const view = model.pageView(pageSpace, isLive)}
     {#snippet newTabRow()}
         <button class="sidebar-row new-tab-row" onclick={() => model.openNewTab()}>
@@ -157,7 +164,8 @@
             spaceId={pageSpace.id}
         />
     {/snippet}
-    {#snippet renderList(list: SidebarList)}
+    {#snippet renderList(list: SidebarList, branch?: string)}
+        {@const current = SidebarPageView.isCurrentTop(list)}
         <section
             class={`tab-section${SidebarPageView.isCurrentTop(list) ? " current-tabs" : ""}${list.folderId && view.liftedFolders.has(list.folderId) ? " lifted" : ""}${view.gapAt(list.section, list.folderId, null) ? " drop-at-end" : ""}`}
             data-list-section={list.section.name}
@@ -167,111 +175,132 @@
                 {@render clearLine()}
                 {@render newTabRow()}
             {/if}
-            {#each list.rows as row (row.id)}
-                {@const insertsBefore = view.gapAt(list.section, list.folderId, row.id)}
-                {#if row.kind.opensList}
-                    {@const folder = view.folders.get(row.id)}
-                    {#if folder}
-                        {@const renamesFolder = view.renamedFolder === folder.id}
-                        {@const inside = view.rows.insides.get(folder.id)}
-                        <div
-                            class={["folder-section", folder.isGroup && "group"]}
-                            style={SidebarRowMotion.sectionPlacement(row.depth)}
-                            style:--folder-tint={BrandColorStyle.css(folder.displayColor)}
-                        >
-                            <FolderRow
-                                {folder}
-                                tabCount={view.rows.folderCounts.get(folder.id) ?? 0}
-                                hasTabsToClose={model.folderHasTabsToClose(view, folder)}
-                                expanded={view.rows.expanded.has(folder.id)}
-                                elements={model.owner.elements}
-                                depth={row.depth}
-                                renaming={renamesFolder}
-                                marked={view.marked(SidebarItem.folder(folder.id))}
-                                held={view.held(SidebarItem.folder(folder.id))}
-                                lifted={view.liftedFolders.has(folder.id)}
-                                {insertsBefore}
-                                aimedInto={view.lift?.aim?.folderId === folder.id}
-                                onPress={(event) => model.pressFolder(folder.id, renamesFolder, event)}
-                                onToggle={(event) => model.toggleFolder(folder, event)}
-                                onCloseTabs={() => model.closeFolderTabs(view, folder)}
-                                onContextMenu={(event) => model.folderContextMenu(folder.id, event)}
-                                onRenamed={(title) => model.owner.finishRename(title)}
-                            />
-                            {#if inside}
-                                {@render renderList(inside)}
-                            {/if}
-                        </div>
-                    {/if}
-                {:else}
-                    {@const split = view.splitRow(row)}
-                    {#snippet tabRows()}
-                        {#each split.listed as tab (tab.id)}
-                            {@const renamesTab = view.renamedTab === tab.id}
-                            <TabRow
-                                {session}
-                                sidebar={view.live ? model : undefined}
-                                {tab}
-                                pageId={pagesByTab.get(tab.id) ?? null}
-                                resident={model.residesWithoutPage(tab.id)}
-                                depth={row.kind.groupsTabs ? row.depth + 1 : row.depth}
-                                inSplit={row.kind.groupsTabs}
-                                selected={tab.id === view.shownTabId}
-                                renaming={renamesTab}
-                                row={row.kind.groupsTabs
-                                    ? null
-                                    : {
-                                          id: row.id,
-                                          aroundTab: list.section === TabPlacement.current && list.folderId === null,
-                                      }}
-                                marked={!row.kind.groupsTabs && view.marked(SidebarItem.tab(tab.id))}
-                                held={view.held(SidebarItem.tab(tab.id))}
-                                lifted={view.isLifted(tab.id)}
-                                elements={model.owner.elements}
-                                insertsBefore={insertsBefore && !row.kind.groupsTabs}
-                                aimedAround={view.lift?.aim?.tabId === tab.id}
-                                onPress={(event) => model.pressTab(tab.id, renamesTab, event)}
-                                canActivate={(event) => model.activatesRow(event)}
-                                onSelect={(event) => model.activateTab(tab.id, event)}
-                                onClose={() => model.input.close(tab.id)}
-                                onMiddleClick={() => model.middleClickTab(tab)}
-                                onContextMenu={(event) => model.tabContextMenu(tab.id, event)}
-                                onRenamed={(title) => model.owner.finishRename(title)}
-                            />
-                        {/each}
-                    {/snippet}
-                    {#if row.kind.groupsTabs}
-                        <div
-                            class={`split-card${split.splitMarked ? " unit-selected" : ""}${insertsBefore ? " drop-before" : ""}`}
-                            data-row={row.id}
-                            data-before-tab={row.members[0]}
-                        >
-                            {#if split.groupId}
-                                <!-- Where the window's selection holds a member, the menu is the selection's. -->
-                                <SplitGroupHeader
-                                    {session}
-                                    space={pageSpace}
-                                    groupId={split.groupId}
-                                    group={split.group}
-                                    members={split.memberTabs}
-                                    focusedId={split.focusedMember}
-                                    focusedDeck={view.cards?.splitGroupId === split.groupId
-                                        ? view.cards.focusedDeck
-                                        : null}
-                                    {pagesByTab}
+            <div
+                class="sidebar-outline"
+                role={branch ? "group" : "tree"}
+                id={branch}
+                data-branch={branch}
+                aria-label={branch ? undefined : current ? MenuLabel.currentTabs.text : MenuLabel.savedTabs.text}
+                aria-multiselectable={branch ? undefined : true}
+                {@attach branch ? undefined : RovingFocus.tree.attach()}
+            >
+                {#each list.rows as row (row.id)}
+                    {@const insertsBefore = view.gapAt(list.section, list.folderId, row.id)}
+                    {#if row.kind.opensList}
+                        {@const folder = view.folders.get(row.id)}
+                        {#if folder}
+                            {@const renamesFolder = view.renamedFolder === folder.id}
+                            {@const inside = view.rows.insides.get(folder.id)}
+                            {@const branch = inside && outlineId + "-folder-" + folder.id}
+                            <div
+                                class={["folder-section", folder.isGroup && "group"]}
+                                style={SidebarRowMotion.sectionPlacement(row.depth)}
+                                style:--folder-tint={BrandColorStyle.css(folder.displayColor)}
+                            >
+                                <FolderRow
+                                    {folder}
+                                    {branch}
+                                    tabCount={view.rows.folderCounts.get(folder.id) ?? 0}
+                                    hasTabsToClose={model.folderHasTabsToClose(view, folder)}
+                                    expanded={view.rows.expanded.has(folder.id)}
+                                    elements={model.owner.elements}
                                     depth={row.depth}
-                                    sidebar={model.owner}
-                                    menus={model.menus}
-                                    motion={model.input.motion}
+                                    renaming={renamesFolder}
+                                    marked={view.marked(SidebarItem.folder(folder.id))}
+                                    held={view.held(SidebarItem.folder(folder.id))}
+                                    lifted={view.liftedFolders.has(folder.id)}
+                                    {insertsBefore}
+                                    aimedInto={view.lift?.aim?.folderId === folder.id}
+                                    onPress={(event) => model.pressFolder(folder.id, renamesFolder, event)}
+                                    onToggle={(event) => model.toggleFolder(folder, event)}
+                                    onCloseTabs={() => model.closeFolderTabs(view, folder)}
+                                    onContextMenu={(event) => model.folderContextMenu(folder.id, event)}
+                                    onRenamed={(title) => model.owner.finishRename(title)}
                                 />
-                            {/if}
-                            {@render tabRows()}
-                        </div>
+                                {#if inside}
+                                    {@render renderList(inside, branch)}
+                                {/if}
+                            </div>
+                        {/if}
                     {:else}
-                        {@render tabRows()}
+                        {@const split = view.splitRow(row)}
+                        {#snippet tabRows()}
+                            {#each split.listed as tab (tab.id)}
+                                {@const renamesTab = view.renamedTab === tab.id}
+                                <TabRow
+                                    {session}
+                                    sidebar={view.live ? model : undefined}
+                                    {tab}
+                                    pageId={pagesByTab.get(tab.id) ?? null}
+                                    resident={model.residesWithoutPage(tab.id)}
+                                    depth={row.kind.groupsTabs ? row.depth + 1 : row.depth}
+                                    inSplit={row.kind.groupsTabs}
+                                    selected={tab.id === view.shownTabId}
+                                    renaming={renamesTab}
+                                    row={row.kind.groupsTabs
+                                        ? null
+                                        : {
+                                              id: row.id,
+                                              aroundTab:
+                                                  list.section === TabPlacement.current && list.folderId === null,
+                                          }}
+                                    marked={!row.kind.groupsTabs && view.marked(SidebarItem.tab(tab.id))}
+                                    held={view.held(SidebarItem.tab(tab.id))}
+                                    announcedSelected={view.announcedSelected(
+                                        SidebarItem.tab(tab.id),
+                                        tab.id === view.shownTabId,
+                                    )}
+                                    lifted={view.isLifted(tab.id)}
+                                    elements={model.owner.elements}
+                                    insertsBefore={insertsBefore && !row.kind.groupsTabs}
+                                    aimedAround={view.lift?.aim?.tabId === tab.id}
+                                    canActivate={(event) => model.activatesRow(event)}
+                                    onPress={(event) => model.pressTab(tab.id, renamesTab, event)}
+                                    onSelect={(event) => model.activateTab(tab.id, event)}
+                                    onClose={() => model.input.close(tab.id)}
+                                    onMiddleClick={() => model.middleClickTab(tab)}
+                                    onContextMenu={(event) => model.tabContextMenu(tab.id, event)}
+                                    onRenamed={(title) => model.owner.finishRename(title)}
+                                />
+                            {/each}
+                        {/snippet}
+                        {#if row.kind.groupsTabs}
+                            {@const branch = outlineId + "-split-" + row.id}
+                            <div
+                                class={`split-card${split.splitMarked ? " unit-selected" : ""}${insertsBefore ? " drop-before" : ""}`}
+                                data-row={row.id}
+                                data-before-tab={row.members[0]}
+                            >
+                                {#if split.groupId}
+                                    <!-- Where the window's selection holds a member, the menu is the selection's. -->
+                                    <SplitGroupHeader
+                                        {session}
+                                        space={pageSpace}
+                                        groupId={split.groupId}
+                                        {branch}
+                                        group={split.group}
+                                        members={split.memberTabs}
+                                        focusedId={split.focusedMember}
+                                        focusedDeck={view.cards?.splitGroupId === split.groupId
+                                            ? view.cards.focusedDeck
+                                            : null}
+                                        {pagesByTab}
+                                        depth={row.depth}
+                                        sidebar={model.owner}
+                                        menus={model.menus}
+                                        motion={model.input.motion}
+                                    />
+                                {/if}
+                                <div class="sidebar-outline" role="group" id={branch} data-branch={branch}>
+                                    {@render tabRows()}
+                                </div>
+                            </div>
+                        {:else}
+                            {@render tabRows()}
+                        {/if}
                     {/if}
-                {/if}
-            {/each}
+                {/each}
+            </div>
         </section>
     {/snippet}
     {#snippet content()}
@@ -288,23 +317,32 @@
         {#if view.showsPins}
             <PinnedGrid
                 appearance={session.appearance}
-                className={`pinned-grid${view.gapAt(TabPlacement.pinned, null, null) ? " drop-at-end" : ""}`}
-                count={view.pinnedCount}
+                className="pinned-grid"
+                count={view.pinSlotCount}
                 data-list-section={TabPlacement.pinned.name}
                 data-list-folder=""
             >
                 {#each view.pinnedTabs as tab (tab.id)}
+                    {#if view.gapAt(TabPlacement.pinned, null, tab.id)}
+                        <div class="pin-gap" aria-hidden="true"></div>
+                    {/if}
                     {@const pageId = pagesByTab.get(tab.id) ?? null}
                     {@const loaded = view.isTabLoaded(tab.id)}
                     <!-- The card says what the tile is, where the person keeps previews. -->
-                    <!-- svelte-ignore a11y_role_supports_aria_props_implicit -->
-                    <button
-                        type="button"
-                        class={`pinned-tile${tab.id === view.shownTabId ? " selected" : ""}${loaded ? "" : " unloaded"}${view.marked(SidebarItem.tab(tab.id)) ? " unit-selected" : ""}${view.shaken.has(tab.id) ? " shaken" : ""}${view.isLifted(tab.id) ? " lifted" : ""}${view.gapAt(TabPlacement.pinned, null, tab.id) ? " drop-before" : ""}`}
+                    <div
+                        role="option"
+                        tabindex="-1"
+                        class={`pinned-tile${tab.id === view.shownTabId ? " selected" : ""}${loaded ? "" : " unloaded"}${view.marked(SidebarItem.tab(tab.id)) ? " unit-selected" : ""}${view.shaken.has(tab.id) ? " shaken" : ""}${view.isLifted(tab.id) ? " lifted" : ""}`}
                         data-row={tab.id}
+                        data-motion-tab={tab.id}
                         data-before-tab={tab.id}
                         {@attach model.owner.elements.mount(SidebarItem.tab(tab.id))}
-                        aria-selected={view.held(SidebarItem.tab(tab.id))}
+                        aria-label={tab.displayTitle}
+                        aria-busy={model.tabLoading(pageId) || undefined}
+                        {...{ "aria-description": model.pinnedDescription(loaded, pageId) }}
+                        aria-current={tab.id === view.shownTabId ? "page" : undefined}
+                        aria-selected={view.announcedSelected(SidebarItem.tab(tab.id), tab.id === view.shownTabId)}
+                        onkeydown={(event) => model.pressPinnedKey(event)}
                         onpointerdown={(event) => model.input.press(SidebarItem.tab(tab.id), event)}
                         onclick={(event) => model.activateTab(tab.id, event)}
                         ondblclick={(event) => model.returnToSavedLocation(tab.id, event)}
@@ -314,8 +352,11 @@
                         title={model.tileTitle(tab)}
                     >
                         <PinnedTileFace {session} {tab} {pageId} />
-                    </button>
+                    </div>
                 {/each}
+                {#if view.gapAt(TabPlacement.pinned, null, null)}
+                    <div class="pin-gap" aria-hidden="true"></div>
+                {/if}
             </PinnedGrid>
         {/if}
 
@@ -330,6 +371,7 @@
                     aria-label={view.savedTabsAriaLabel}
                     aria-expanded={view.savedTabsExpanded}
                     {...{ "aria-description": view.savedTabsDescription }}
+                    {@attach ChromeButtonPress.surface}
                 >
                     <!-- The crest and the chevron share one slot, so the title never shifts as the saved tabs open. -->
                     <span
@@ -358,18 +400,20 @@
                 <ChromeButton
                     symbol="ellipsis"
                     label={model.spaceActionsLabel}
+                    hasPopup="menu"
                     className="space-header-actions"
                     onClick={(button) => model.menus.spaceActions(button, space.id)}
                 />
             </div>
         {/if}
 
-        <!-- The list scrolls under its own affordance: an indicator while it moves, and Show more tabs at rest. -->
+        <!-- The list scrolls natively and offers Show more tabs when it comes to rest. -->
         <div class="tab-list-scroll">
             <!-- The empty area offers the Space's own actions, and a double click opens a new tab, as on the Mac. -->
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div
                 class="tab-list"
+                {@attach SidebarScrollAffordanceModel.remember(scrollPositions, pageSpaceId)}
                 oncontextmenu={(event) => model.backgroundContextMenu(event)}
                 ondblclick={(event) => model.doubleClickBackground(event)}
             >
@@ -408,7 +452,14 @@
     {/if}
 {/snippet}
 
-<aside bind:this={model.owner.element} class={`sidebar${practice ? " practice-sidebar" : ""}`}>
+<aside
+    bind:this={model.owner.element}
+    aria-label={SidebarChromeLabel.tabs.text}
+    tabindex="-1"
+    class={`sidebar${practice ? " practice-sidebar" : ""}`}
+    style:--sidebar-corner-radius="{session.appearance.current.cornerRadius}px"
+    style:--sidebar-drop-room={model.lift && `${model.lift.room}px`}
+>
     {#if practice}
         <!-- The practice has one Space, and no Space strip to slide. -->
         <div class="space-pages"><div class="space-page">{@render renderPage(space, true)}</div></div>
@@ -437,6 +488,7 @@
 
     {#if model.utilities}
         {@const utilities = model.utilities}
+        <SidebarWidgets {session} />
         <SpaceSwitcher
             {spaces}
             selectedId={space.id}
@@ -509,6 +561,7 @@
     {#if model.lift}
         <LiftPreview
             {session}
+            drag={model.input.drag}
             lift={model.lift}
             tab={model.liftedTab}
             folder={model.liftedFolder}
@@ -544,6 +597,7 @@
                 row={null}
                 marked={false}
                 held={false}
+                announcedSelected={tab.id === shownTabId}
                 lifted={false}
                 insertsBefore={false}
                 aimedAround={false}

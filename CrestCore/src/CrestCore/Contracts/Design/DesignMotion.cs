@@ -10,12 +10,60 @@ public sealed class DesignMotion {
     /// Starting scale for a card, preview or control that grows into view in place.
     public const double EntranceScale = 0.8;
 
+    /// The scale a filled Crest button draws while pressed.
+    public const double ButtonPressedScale = 0.975;
+
+    /// The scale of the sidebar's jump button when it is out of view.
+    public const double SidebarScrollBubbleHiddenScale = 0.5;
+
+    /// How much of the visible list the sidebar's jump button advances.
+    public const double SidebarScrollPageShare = 0.85;
+
+    /// How long the sidebar scroll affordance stays hidden when scrolling ends.
+    public const int SidebarScrollIdleMilliseconds = 600;
+
+    /// Scale of a sidebar row when it lifts away from its list.
+    public const double SidebarLiftScale = 1.04;
+
+    /// Seconds between the audio visualizer's measured poses.
+    public const double EqualizerMeasureSeconds = 1.0 / 15;
+
+    /// Seconds in the audio visualizer's fallback cycle.
+    public const double EqualizerCycleSeconds = 2.4;
+
+    /// Poses in the audio visualizer's fallback cycle.
+    public const int EqualizerCyclePoses = 8;
+
     /// Reference length in milliseconds of the sidebar reveal slide against
     /// which sidebar-slide motions scale from `AppearanceNumber.SidebarSlideLength`.
     public const int SidebarSlideStandardMilliseconds = 180;
 
     /// The hold before a keyboard Space change lets an undocked sidebar retreat.
     public const int SpaceShortcutSidebarHoldMilliseconds = 1200;
+
+    /// How long the pointer rests on a row before the first preview appears.
+    public const int PreviewRestMilliseconds = 500;
+
+    /// How long the pointer rests on the next row before a visible preview moves.
+    public const int PreviewMoveMilliseconds = 120;
+
+    /// How long a visible preview waits while the pointer aims to enter it.
+    public const int PreviewAimMilliseconds = 350;
+
+    /// How long a preview stays after the pointer leaves its row and card.
+    public const int PreviewLeaveMilliseconds = 150;
+
+    /// Desktop pointer dwell before opening a submenu.
+    public const int SubmenuRestMilliseconds = 180;
+
+    /// Desktop pointer dwell while crossing rows toward an open submenu.
+    public const int SubmenuAimMilliseconds = 350;
+
+    /// The control points of the measured SpacePagerSettlement curve.
+    public const double SpacePagerFirstControlX = 0.27;
+    public const double SpacePagerFirstControlY = 1;
+    public const double SpacePagerSecondControlX = 0.18;
+    public const double SpacePagerSecondControlY = 1;
 
     /// Default bounce of SwiftUI's snappy spring preset.
     public const double SnappyBounce = 0.15;
@@ -139,6 +187,14 @@ public sealed class DesignMotion {
     public static readonly DesignMotion PeekDismissal = new(
         name: "peekDismissal", durationMilliseconds: 160, bounce: SnappyBounce);
 
+    /// A Peek traveling between its source and its resting place, at the default pace.
+    public static readonly DesignMotion PeekTravel = new(
+        name: "peekTravel", durationMilliseconds: 240, bounce: 0.16);
+
+    /// The scrim arriving behind a Peek in a pointer window.
+    public static readonly DesignMotion PeekScrim = new(
+        name: "peekScrim", durationMilliseconds: 220, bounce: SmoothBounce);
+
     /// Updating a favicon-derived palette or comparable content state.
     public static readonly DesignMotion Palette = new(
         name: "palette", durationMilliseconds: 140, ease: DesignMotionEase.EaseInOut);
@@ -196,6 +252,66 @@ public sealed class DesignMotion {
         name: "sidebarRevealZonePreview", durationMilliseconds: 2500, ease: DesignMotionEase.EaseOut,
         delayMilliseconds: 500);
 
+    /// Updating the determinate loading fill in the address field.
+    public static readonly DesignMotion LoadingProgress = new(
+        name: "loadingProgress", durationMilliseconds: 180, bounce: SmoothBounce);
+
+    /// Replacing a glyph as the content it represents changes.
+    public static readonly DesignMotion ContentState = new(
+        name: "contentState", durationMilliseconds: 160, bounce: SnappyBounce);
+
+    /// Fading a control between its states.
+    public static readonly DesignMotion ControlState = new(
+        name: "controlState", durationMilliseconds: 180, ease: DesignMotionEase.EaseInOut);
+
+    /// Turning the reload glyph away from its resting angle.
+    public static readonly DesignMotion ReloadTurnOut = new(
+        name: "reloadTurnOut", durationMilliseconds: 120, ease: DesignMotionEase.EaseOut);
+
+    /// Bringing the reload glyph back to rest.
+    public static readonly DesignMotion ReloadTurnIn = new(
+        name: "reloadTurnIn", durationMilliseconds: 120, ease: DesignMotionEase.EaseIn);
+
+    /// Changing how the selected palette result opens.
+    public static readonly DesignMotion PaletteOpening = new(
+        name: "paletteOpening", durationMilliseconds: 100, bounce: SnappyBounce);
+
+    /// Revealing or hiding technical details after a navigation failure.
+    public static readonly DesignMotion Recovery = new(
+        name: "recovery", durationMilliseconds: 140, ease: DesignMotionEase.EaseInOut);
+
+    /// A load must be visible this long before the reload glyph changes to stop.
+    public const int StopSymbolDelayMilliseconds = 200;
+
+    /// The pause before each sweep across the inline address completion.
+    public const int CompletionHoldMilliseconds = 2400;
+
+    /// The time the highlight spends crossing the inline address completion.
+    public const int CompletionSweepMilliseconds = 1600;
+
+    /// Setup's paper chips responding to hover and press.
+    public static readonly DesignMotion SetupChipFeedback = new(
+        name: "setupChipFeedback", durationMilliseconds: 150, bounce: SmoothBounce);
+
+    /// The sidebar's jump button fades and moves into or out of view.
+    public static readonly DesignMotion SidebarScrollBubble = new(
+        name: "sidebarScrollBubble", durationMilliseconds: 200, ease: DesignMotionEase.EaseInOut);
+
+    /// Fading in the document tile before its download flight.
+    public static readonly DesignMotion DownloadFlightAppearance = new(
+        name: "downloadFlightAppearance", durationMilliseconds: 140, ease: DesignMotionEase.EaseOut);
+
+    /// The document tile's arc toward the Common Lists button.
+    public static readonly DesignMotion DownloadFlightTravel = new(
+        name: "downloadFlightTravel", durationMilliseconds: 780, ease: DesignMotionEase.EaseInOut,
+        delayMilliseconds: 100);
+
+    /// One turn of the progress ring when the download's length is unknown.
+    public const int DownloadProgressRevolutionMilliseconds = 1000;
+
+    /// The stagger between destinations coming out of the utility fan.
+    public const int UtilityFanStaggerMilliseconds = 45;
+
     /// Every motion token, in wire tag order.
     public static IReadOnlyList<DesignMotion> All { get; } = [
         Press, Surface, Hover, Selection, ColorPop, Step, Collection, DragPreview, DragSource, Navigation, Chrome,
@@ -203,7 +319,9 @@ public sealed class DesignMotion {
         SidebarRetreat, TabPreview, Toolbar, FeedbackPresentation, Dismissal, Disclosure, SpaceSwipe, ScrollAlignment,
         StyleChange, PeekEntrance, DesktopPeekEntrance, PeekDismissal, Palette, ContentReveal, AddressSwapOut,
         AddressSwapIn, ContentNavigation, UtilityFanReveal, OnboardingStep, OnboardingSheet, OnboardingBackdropChange,
-        OnboardingHandOver, SetupChips, GuideChapter, GuideStage, SidebarRevealZonePreview
+        OnboardingHandOver, SetupChips, GuideChapter, GuideStage, SidebarRevealZonePreview,
+        LoadingProgress, ContentState, ControlState, ReloadTurnOut, ReloadTurnIn, PaletteOpening, SetupChipFeedback,
+        Recovery, SidebarScrollBubble, DownloadFlightAppearance, DownloadFlightTravel, PeekTravel, PeekScrim
     ];
 
     #endregion

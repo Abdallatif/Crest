@@ -119,6 +119,7 @@ export class PracticeSession {
             workspaceId,
         });
         const session = new Session({
+            installedBuild: null,
             core: base.core,
             platform: base.platform,
             appearance: base.appearance,
@@ -129,7 +130,6 @@ export class PracticeSession {
             role: base.role,
             shellWindowId: base.shellWindowId,
             quick: null,
-            opens: [],
             engine: null,
             guests: base.guests,
             shell: base.shell,

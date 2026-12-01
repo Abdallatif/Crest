@@ -9,12 +9,14 @@ import type { ShellNoticeKind } from "./ShellEngineNoticeKind";
 import type { ShellFetchPurpose } from "./ShellFetchKind";
 import { type ShellInstallReport, ShellInstallResult } from "./ShellInstallResult";
 import type {
+    ShellBlankWindow,
     ShellFetched,
     ShellFileFilter,
     ShellFrame,
     ShellHello,
     ShellSavedFile,
     ShellSessionRecovery,
+    ShellShare,
     ShellShortcut,
     ShellUpdateSettings,
     ShellWheel,
@@ -34,11 +36,11 @@ interface HelloPayload {
     readonly launch?: boolean;
     readonly wheelPhases?: boolean;
     readonly kind?: string;
-    readonly opens?: readonly string[];
     readonly quick?: string;
+    readonly blank?: ShellBlankWindow;
 }
 
-interface OpenFilesPayload {
+interface AddressesPayload {
     readonly urls?: readonly string[];
 }
 
@@ -204,8 +206,8 @@ export class ShellTransport implements CoreTransport, ShellHostReceiver {
         return {
             ...payload,
             kind: ShellWindowKind.named(payload.kind),
-            opens: payload.opens ?? [],
             quick: payload.quick ?? null,
+            blank: payload.blank ?? null,
         };
     }
 
@@ -320,9 +322,23 @@ export class ShellTransport implements CoreTransport, ShellHostReceiver {
      * person cancels or the engine can't ask.
      */
     public async openFiles(title: string, filters: readonly ShellFileFilter[]): Promise<readonly string[]> {
-        const reply = await this.channel.callTwo(ShellRequest.openFiles, title, JSON.stringify(filters));
+        return this.selectFiles(ShellRequest.openFiles, title, filters);
+    }
+
+    /** Offers one document in the system's Open dialog and answers its file address. */
+    public async openFile(title: string, filters: readonly ShellFileFilter[]): Promise<string | null> {
+        const [url] = await this.selectFiles(ShellRequest.openFile, title, filters);
+        return url ?? null;
+    }
+
+    private async selectFiles(
+        request: ShellRequest,
+        title: string,
+        filters: readonly ShellFileFilter[],
+    ): Promise<readonly string[]> {
+        const reply = await this.channel.callTwo(request, title, JSON.stringify(filters));
         if (!ReplyStatus.from(reply.status).isOk) return [];
-        return this.channel.decodeJson<OpenFilesPayload>(reply.bytes).urls ?? [];
+        return this.channel.decodeJson<AddressesPayload>(reply.bytes).urls ?? [];
     }
 
     /**
@@ -492,6 +508,16 @@ export class ShellTransport implements CoreTransport, ShellHostReceiver {
         );
     }
 
+    /** Hands a title, text, an address and files to the system's share sheet over this window. */
+    public share(content: ShellShare): Promise<CoreReply> {
+        return this.channel.callMany(ShellRequest.share, [
+            content.title,
+            content.text ?? "",
+            content.address?.cleanedUrl ?? "",
+            JSON.stringify(content.files ?? []),
+        ]);
+    }
+
     /** Opens a finished download's file in its app. */
     public openDownload(destination: string): Promise<CoreReply> {
         return this.channel.callOne(ShellRequest.openDownload, destination);
@@ -564,6 +590,15 @@ export class ShellTransport implements CoreTransport, ShellHostReceiver {
     }
 
     /**
+     * Opens a blank window: a browser window over a disposable workspace that
+     * borrows the Space `spaceId` and its profile, as the Mac's temporary
+     * window does.
+     */
+    public openBlankWindow(spaceId: string, profileId: string): Promise<CoreReply> {
+        return this.channel.callMany(ShellRequest.window, [ShellWindowCommand.openBlank.name, spaceId, profileId]);
+    }
+
+    /**
      * Brings the one private window forward, or opens it, and has it open
      * `url` in a new tab when one is given, as the Mac's Open Page in Private
      * Window does.
@@ -615,6 +650,13 @@ export class ShellTransport implements CoreTransport, ShellHostReceiver {
         if (!ReplyStatus.from(reply.status).isOk) return { urls: [], stack: [] };
         const answer = this.channel.decodeJson<LaunchOpensPayload>(reply.bytes);
         return { urls: answer.urls ?? [], stack: answer.stack ?? [] };
+    }
+
+    /** Takes the addresses queued for a private window once it can open them. */
+    public async takeWindowOpens(): Promise<readonly string[]> {
+        const reply = await this.channel.call(ShellRequest.windowOpens);
+        if (!ReplyStatus.from(reply.status).isOk) return [];
+        return this.channel.decodeJson<AddressesPayload>(reply.bytes).urls ?? [];
     }
 
     /**

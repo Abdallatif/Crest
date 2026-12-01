@@ -102,6 +102,10 @@
 #include "url/gurl.h"
 #include "url/url_constants.h"
 
+#if BUILDFLAG(IS_WIN)
+#include "chrome/browser/webshare/win/share_operation.h"
+#endif
+
 namespace crest {
 
 namespace {
@@ -432,6 +436,7 @@ void DesktopBridge::OnJavascriptAllowed() {
 
 void DesktopBridge::OnJavascriptDisallowed() {
   ObserveWidget(nullptr);
+  receives_addresses_ = false;
   // An interface that loads again can't hear an answer it asked for before.
   DesktopHost::Get().ReleaseDownloadPrompts(this);
 }
@@ -493,8 +498,8 @@ void DesktopBridge::OnCall(const base::ListValue& arguments) {
                                StringAt(arguments, 4) == "1", StringAt(arguments, 5));
     return;
   }
-  if (op == "openFiles") {
-    OpenFiles(arguments[0].Clone(), StringAt(arguments, 2), StringAt(arguments, 3));
+  if (op == "openFiles" || op == "openFile") {
+    OpenFiles(arguments[0].Clone(), StringAt(arguments, 2), StringAt(arguments, 3), op == "openFiles");
     return;
   }
   if (op == "saveFile") {
@@ -759,13 +764,14 @@ void DesktopBridge::AnswerDownloadDestination(base::Value id, base::FilePath pat
   Reply(id, Text(base::WriteJson(answer).value_or("{}")));
 }
 
-void DesktopBridge::OpenFiles(base::Value id, const std::string& title, const std::string& filters) {
+void DesktopBridge::OpenFiles(base::Value id, const std::string& title, const std::string& filters, bool multiple) {
   std::optional<ui::SelectFileDialog::FileTypeInfo> types = FileTypes(filters);
   if (!types) {
     Reply(id, {CREST_INVALID_ARGUMENT, {}});
     return;
   }
-  FileDialog::Show(web_ui()->GetWebContents(), ui::SelectFileDialog::SELECT_OPEN_MULTI_FILE,
+  FileDialog::Show(web_ui()->GetWebContents(),
+                   multiple ? ui::SelectFileDialog::SELECT_OPEN_MULTI_FILE : ui::SelectFileDialog::SELECT_OPEN_FILE,
                    base::UTF8ToUTF16(title), base::FilePath(), std::move(types),
                    base::BindOnce(
                        [](base::WeakPtr<DesktopBridge> bridge, base::Value id, std::vector<base::FilePath> paths) {
@@ -1071,13 +1077,23 @@ CoreReply DesktopBridge::Answer(const std::string& op, const base::ListValue& ar
       hello.Set("frame", frame->State());
       hello.Set("launch", frame->launches());
       hello.Set("kind", WindowKindName(frame->kind()));
-      // The addresses the window opened for, which it takes once.
-      base::ListValue opens;
-      for (std::string& url : frame->TakeOpens()) opens.Append(std::move(url));
-      hello.Set("opens", std::move(opens));
       if (frame->kind() == WindowKind::kQuick) hello.Set("quick", frame->quick_request());
+      if (frame->kind() == WindowKind::kBlank) {
+        hello.Set("blank", base::DictValue()
+                               .Set("spaceId", frame->borrowed_space())
+                               .Set("profileId", frame->borrowed_profile()));
+      }
     }
     return Text(base::WriteJson(hello).value_or("{}"));
+  }
+  if (op == "windowOpens") {
+    DesktopFrame* frame = host.FrameFor(Window());
+    if (!frame || frame->finishing() || frame->kind() != WindowKind::kPrivate)
+      return {CREST_INVALID_ARGUMENT, {}};
+    receives_addresses_ = true;
+    base::ListValue urls;
+    for (std::string& url : frame->TakeOpens()) urls.Append(std::move(url));
+    return Text(base::WriteJson(base::DictValue().Set("urls", std::move(urls))).value_or("{}"));
   }
   if (op == "shortcuts") {
     std::optional<base::ListValue> list = base::JSONReader::ReadList(StringAt(arguments, 2), base::JSON_PARSE_RFC);
@@ -1184,6 +1200,42 @@ CoreReply DesktopBridge::Answer(const std::string& op, const base::ListValue& ar
     ShowCertificateViewerForClientAuth(contents, contents->GetTopLevelNativeWindow(), certificate.get());
     return {CREST_OK, {}};
   }
+#if BUILDFLAG(IS_WIN)
+  if (op == "share") {
+    content::WebContents* contents = web_ui()->GetWebContents();
+    const std::string title = StringAt(arguments, 2);
+    const std::string text = StringAt(arguments, 3);
+    const std::string address = StringAt(arguments, 4);
+    const GURL url(address);
+    const auto files = base::JSONReader::ReadList(StringAt(arguments, 5),
+                                                 base::JSON_PARSE_RFC);
+    if (!host.FrameForContents(contents) || !files ||
+        (!address.empty() && !url.is_valid()) ||
+        (text.empty() && address.empty() && files->empty())) {
+      return {CREST_INVALID_ARGUMENT, {}};
+    }
+    std::vector<base::FilePath> paths;
+    for (const base::Value& file : *files) {
+      const std::string* destination = file.GetIfString();
+      base::FilePath path = destination ? DownloadPath(*destination)
+                                        : base::FilePath();
+      if (path.empty()) return {CREST_INVALID_ARGUMENT, {}};
+      paths.push_back(std::move(path));
+    }
+    auto sharing =
+        std::make_unique<webshare::ShareOperation>(title, text, url, contents);
+    auto* operation = sharing.get();
+    operation->RunWithPaths(
+        std::move(paths),
+        base::BindOnce(
+            [](std::unique_ptr<webshare::ShareOperation> ownership,
+               blink::mojom::ShareError result) {
+              VLOG(1) << "Windows share result: " << static_cast<int>(result);
+            },
+            std::move(sharing)));
+    return {CREST_OK, {}};
+  }
+#endif
   if (op == "openDownload" || op == "showDownload") {
     const base::FilePath path = DownloadPath(StringAt(arguments, 2));
     if (path.empty()) return {CREST_INVALID_ARGUMENT, {}};
@@ -1202,6 +1254,15 @@ CoreReply DesktopBridge::Answer(const std::string& op, const base::ListValue& ar
     const bool names_free_window = base::Uuid::ParseCaseInsensitive(saved).is_valid() && !host.FrameFor(saved);
     if (action == "new") {
       host.OpenWindow();
+    } else if (action == "blank") {
+      const std::string space = StringAt(arguments, 3);
+      const std::string profile = StringAt(arguments, 4);
+      if (!frame || frame->kind() == WindowKind::kPrivate ||
+          !base::Uuid::ParseCaseInsensitive(space).is_valid() ||
+          !base::Uuid::ParseCaseInsensitive(profile).is_valid()) {
+        return {CREST_INVALID_ARGUMENT, {}};
+      }
+      host.OpenBlankWindow(space, profile);
     } else if (action == "private") {
       const std::string url = StringAt(arguments, 3);
       host.OpenPrivateWindow(url.empty() ? std::nullopt : std::make_optional(url));

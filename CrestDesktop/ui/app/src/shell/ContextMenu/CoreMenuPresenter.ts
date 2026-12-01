@@ -27,6 +27,7 @@ export type MenuQuestion = {
 /** Whether a captured context may still send a choice. */
 export interface MenuChoiceScope {
     readonly isCurrent: boolean;
+    didChoose?(choice: MenuChoice): void;
 }
 
 /** What a choice is sent with: the window's context as the command runs (`WindowCommandContext`). */
@@ -110,13 +111,18 @@ export class CoreMenuPresenter {
     public openAt(event: MouseEvent, question: MenuQuestion): void {
         event.preventDefault();
         event.stopPropagation();
-        void this.open({ clientX: event.clientX, clientY: event.clientY }, question);
+        const label = event.currentTarget instanceof Element ? this.anchorLabel(event.currentTarget) : undefined;
+        void this.open({ clientX: event.clientX, clientY: event.clientY, label }, question);
     }
 
     /** Shows the menu `question` answers below `anchor`, a button that opens it, `gap` pixels under its edge. */
     public openBelow(anchor: Element, question: MenuQuestion, gap = 0, scope?: MenuChoiceScope): void {
         const bounds = anchor.getBoundingClientRect();
-        void this.open({ clientX: bounds.left, clientY: bounds.bottom + gap }, question, scope);
+        void this.open(
+            { clientX: bounds.left, clientY: bounds.bottom + gap, label: this.anchorLabel(anchor) },
+            question,
+            scope,
+        );
     }
 
     /**
@@ -133,11 +139,15 @@ export class CoreMenuPresenter {
     ): Promise<void> {
         const bounds = anchor.getBoundingClientRect();
         return this.open(
-            { clientX: bounds.left, clientY: bounds.bottom + gap },
+            { clientX: bounds.left, clientY: bounds.bottom + gap, label: this.anchorLabel(anchor) },
             question,
             scope,
             highlightsFirst ? 0 : -1,
         );
+    }
+
+    private anchorLabel(anchor: Element): string | undefined {
+        return anchor.getAttribute("aria-label") ?? anchor.textContent?.trim() ?? undefined;
     }
 
     // #endregion

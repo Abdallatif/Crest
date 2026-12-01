@@ -1,4 +1,4 @@
-import { FinishSetup, type SetupFinishMove, ShowSpace } from "@crest/contracts";
+import { FinishSetup, ShowSpace } from "@crest/contracts";
 
 import { BrowserBoot } from "../BrowserBoot";
 import { GettingStartedGuide } from "../guide/GettingStartedGuide.svelte";
@@ -27,24 +27,20 @@ export class SetupHandOver {
     // #region Actions - Finishing
 
     /** Opens or reveals the browser window, with Getting Started in the Space the core names. */
-    public finish(move: SetupFinishMove): Promise<void> {
-        if (move.importsFirst) throw new Error("The core offered a SetupFinishMove that imports first on Windows.");
-        return this.openBrowser();
-    }
-
-    private async openBrowser(): Promise<void> {
+    public async finish(): Promise<void> {
         const { core, windowId } = this.session;
+        const presentation = this.launcher.shown;
         const previous = core.state.setupFinished;
         await core.send(FinishSetup({ windowId }));
         const finished = core.state.setupFinished;
         const guideSpaceId =
             finished !== previous && finished?.workspaceId === this.session.workspaceId ? finished.guideSpaceId : null;
-        const held = this.launcher.shown?.held;
+        const held = presentation?.held;
         if (held) await BrowserBoot.openHeldLaunch(this.session, guideSpaceId);
         if (!held && guideSpaceId)
             await core.send(ShowSpace({ windowId, spaceId: guideSpaceId })).catch(() => undefined);
         if (guideSpaceId) await GettingStartedGuide.open(this.session, guideSpaceId);
-        this.launcher.handOver();
+        this.launcher.handOver(presentation);
     }
 
     // #endregion

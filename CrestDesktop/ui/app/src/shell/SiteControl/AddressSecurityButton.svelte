@@ -1,7 +1,10 @@
 <script lang="ts">
     import type { SiteConnectionReading } from "@crest/contracts";
+    import { glyphs } from "@crest/design";
 
+    import { GlyphReplacement } from "../../palette/CommandPalette/GlyphReplacement";
     import SymbolIcon from "../../SymbolIcon.svelte";
+    import { ChromeButtonPress } from "../ChromeButtonPress";
 
     /** The leading address control reads the same connection as Site Controls. */
     let {
@@ -20,6 +23,18 @@
     aria-label={connection.addressTitle}
     title={connection.addressTitle}
     onclick={onReview}
+    {@attach ChromeButtonPress.surface}
 >
-    <SymbolIcon name={connection.addressSymbol} size={12} />
+    {#key connection.addressSymbol}
+        <span transition:GlyphReplacement.show aria-hidden="true">
+            <SymbolIcon name={connection.addressSymbol} size={glyphs.addressSecurity.size} />
+        </span>
+    {/key}
 </button>
+
+<style>
+    span {
+        display: grid;
+        grid-area: 1 / 1;
+    }
+</style>

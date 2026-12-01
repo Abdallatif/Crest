@@ -5,6 +5,7 @@ import { PagePhase } from "@crest/contracts";
 import type { Session } from "../Session";
 import { EmbeddedPageSurfaces } from "./EmbeddedPageSurfaces";
 import { ShownPage } from "./ShownPage";
+import { PageAddressLoads } from "./Sidebar/PageAddressLoads.svelte";
 
 /** Reactive inputs supplied to an embedded page surface. */
 export interface EmbeddedPageSource {
@@ -27,6 +28,7 @@ export class EmbeddedPageModel {
 
     private readonly session: Session;
     private readonly source: EmbeddedPageSource;
+    private readonly loads: PageAddressLoads | undefined;
 
     /** The mounted `<embed>` element for the current page surface. */
     public element = $state<HTMLEmbedElement | undefined>(undefined);
@@ -48,10 +50,17 @@ export class EmbeddedPageModel {
         return surface && surface.page === this.source.pageId ? surface : null;
     }
 
+    /** Fade a new page in after the engine can draw it, without hiding its embed. */
+    public get revealed(): boolean {
+        const id = this.source.pageId;
+        const page = id ? this.session.state.pages.get(id) : undefined;
+        return !page || !this.loads || this.loads.reveals(page);
+    }
+
     /** The page id currently shown and interactive, or null when passive or unloaded. */
     private readonly shownPageId = $derived.by(() => {
         const surface = this.currentSurface;
-        return surface && !this.source.passive ? surface.page : null;
+        return surface && this.revealed && !this.source.passive ? surface.page : null;
     });
 
     // #endregion
@@ -62,6 +71,7 @@ export class EmbeddedPageModel {
     public constructor(session: Session, source: EmbeddedPageSource) {
         this.session = session;
         this.source = source;
+        this.loads = PageAddressLoads.withinWindow();
 
         const initial = untrack(() => {
             const id = this.source.pageId;
@@ -81,19 +91,23 @@ export class EmbeddedPageModel {
     private resolveSurface(): (() => void) | void {
         const id = this.source.pageId;
         const isLive = this.live;
-        if (!id || !isLive || this.embedded?.page === id) return;
+        const passive = this.source.passive;
+        if (!id || !isLive) return;
         const cached = EmbeddedPageSurfaces.shared.known(id);
-        if (cached) {
+        if (cached && untrack(() => this.currentSurface?.content !== cached)) {
             this.embedded = { page: id, content: cached };
-            return;
         }
-        let current = true;
-        void EmbeddedPageSurfaces.shared.pageContentId(this.session, id).then((content) => {
-            if (content && current) this.embedded = { page: id, content };
-        });
-        return () => {
-            current = false;
-        };
+        if (passive && cached) return;
+        const resolving = new AbortController();
+        void EmbeddedPageSurfaces.shared.pageContentId(this.session, id, resolving.signal).then(
+            (content) => {
+                if (content && !resolving.signal.aborted && this.currentSurface?.content !== content) {
+                    this.embedded = { page: id, content };
+                }
+            },
+            () => undefined,
+        );
+        return () => resolving.abort();
     }
 
     private syncFocus(): void {
@@ -102,7 +116,9 @@ export class EmbeddedPageModel {
         untrack(() => {
             const active = document.activeElement;
             if (!active || active === document.body) {
-                ShownPage.focus();
+                requestAnimationFrame(() => {
+                    if (this.shownPageId && document.activeElement === document.body) ShownPage.focus();
+                });
                 return;
             }
             if (active instanceof HTMLEmbedElement && active !== embed) embed?.focus();

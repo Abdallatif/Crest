@@ -1,4 +1,4 @@
-import { NavigationHistoryMenu, type PageState } from "@crest/contracts";
+import { NavigationHistoryMenu, type PageState, SidebarChromeLabel } from "@crest/contracts";
 
 import type { Browsing } from "../core/Browsing";
 import type { CoreMenuPresenter } from "./ContextMenu/CoreMenuPresenter";
@@ -36,6 +36,7 @@ export class NavigationButtonsModel {
     // #region Variables
 
     private readonly source: NavigationButtonsSource;
+    public readonly toolbarLabel = SidebarChromeLabel.navigation.text;
     private holdTimer: ReturnType<typeof setTimeout> | null = null;
     private holdOrigin: { readonly x: number; readonly y: number } | null = null;
 
@@ -52,16 +53,8 @@ export class NavigationButtonsModel {
         return this.source.page !== null;
     }
 
-    public get reloadSymbol(): string {
-        return this.isLoading ? "xmark" : "arrow.clockwise";
-    }
-
     public get reloadLabel(): string {
         return this.isLoading ? "Stop" : "Reload";
-    }
-
-    public get reloadSize(): number {
-        return this.isLoading ? 16 : 18;
     }
 
     // #endregion
@@ -71,7 +64,10 @@ export class NavigationButtonsModel {
     /** Follows `source`, dropping a press still being held when the buttons go away. */
     public constructor(source: NavigationButtonsSource) {
         this.source = source;
-        $effect(() => () => this.releaseHold());
+        $effect(() => {
+            void this.source.page?.id;
+            return () => this.releaseHold();
+        });
     }
 
     // #endregion
@@ -84,9 +80,9 @@ export class NavigationButtonsModel {
     }
 
     /** Steps the page in `control`'s direction, unless a held press just opened its menu. */
-    public navigate(control: NavigationHistoryControl): void {
+    public navigate(control: NavigationHistoryControl, event: MouseEvent): void {
         const page = this.source.page;
-        const held = this.heldOpen === control;
+        const held = event.detail > 0 && this.heldOpen === control;
         this.heldOpen = null;
         if (held || !page) return;
         control.navigate(this.source.browsing, page);
@@ -113,11 +109,12 @@ export class NavigationButtonsModel {
     /** Starts timing a primary press on `control`, which opens its history below it once held. */
     public press(control: NavigationHistoryControl, event: PointerEvent & { currentTarget: HTMLElement }): void {
         this.heldOpen = null;
-        if (!event.isPrimary || event.button !== 0 || !this.isAvailable(control)) return;
+        const page = this.source.page;
+        if (!event.isPrimary || event.button !== 0 || !page || !control.isAvailable(page)) return;
         this.releaseHold();
         const anchor = event.currentTarget;
         this.holdOrigin = { x: event.clientX, y: event.clientY };
-        this.holdTimer = setTimeout(() => this.holdElapsed(control, anchor), NavigationButtonsModel.holdDelay);
+        this.holdTimer = setTimeout(() => this.holdElapsed(control, anchor, page.id), NavigationButtonsModel.holdDelay);
     }
 
     /** Lets a held press go when the pointer wanders off its start. */
@@ -135,12 +132,18 @@ export class NavigationButtonsModel {
         this.holdOrigin = null;
     }
 
-    private holdElapsed(control: NavigationHistoryControl, anchor: HTMLElement): void {
+    private holdElapsed(control: NavigationHistoryControl, anchor: HTMLElement, pageId: string): void {
         this.releaseHold();
+        if (this.source.page?.id !== pageId) return;
         const question = this.question(control);
         if (!question) return;
         this.heldOpen = control;
-        this.source.menus.openBelow(anchor, question, 4);
+        const source = this.source;
+        this.source.menus.openBelow(anchor, question, 4, {
+            get isCurrent() {
+                return anchor.isConnected && source.page?.id === pageId;
+            },
+        });
     }
 
     private question(control: NavigationHistoryControl): NavigationHistoryMenu | null {

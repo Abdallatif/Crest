@@ -114,6 +114,8 @@ export interface BrandThemeTokens {
     readonly surface: ColorPair;
     readonly label: ColorPair;
     readonly flyout: ColorPair;
+    readonly qrSurface: ColorPair;
+    readonly qrInk: ColorPair;
     readonly textDisplay: ColorPair;
     readonly textSecondary: ColorPair;
 }
@@ -139,6 +141,7 @@ export interface TypographyTokens {
 export interface MotionTokens {
     readonly press: EasedMotion;
     readonly surface: EasedMotion;
+    readonly sidebarScrollBubble: EasedMotion;
     readonly hover: EasedMotion;
     readonly selection: EasedMotion;
     readonly colorPop: Spring;
@@ -163,11 +166,19 @@ export interface MotionTokens {
     readonly dismissal: EasedMotion;
     readonly disclosure: Spring;
     readonly spaceSwipe: Spring;
+    readonly spacePager: {
+        readonly duration: number;
+        readonly firstControlX: number;
+        readonly firstControlY: number;
+        readonly secondControlX: number;
+        readonly secondControlY: number;
+    };
     readonly scrollAlignment: Spring;
     readonly styleChange: EasedMotion;
     readonly peekEntrance: Spring;
     readonly peekDismissal: Spring;
     readonly palette: EasedMotion;
+    readonly recovery: EasedMotion;
     readonly contentReveal: EasedMotion;
     readonly addressSwapOut: EasedMotion;
     readonly addressSwapIn: DelayedSpring;
@@ -178,8 +189,20 @@ export interface MotionTokens {
     readonly onboardingBackdropChange: EasedMotion;
     readonly onboardingHandOver: Spring;
     readonly setupChips: Spring;
+    readonly setupChipFeedback: Spring;
     readonly guideChapter: EasedMotion;
     readonly guideStage: Spring;
+    readonly loadingProgress: Spring;
+    readonly downloadFlightAppearance: EasedMotion;
+    readonly downloadFlightTravel: EasedMotion & { readonly delay: number };
+    readonly contentState: Spring;
+    readonly controlState: EasedMotion;
+    readonly reloadTurnOut: EasedMotion;
+    readonly reloadTurnIn: EasedMotion;
+    readonly paletteOpening: Spring;
+    readonly stopSymbolDelay: number;
+    readonly completionHold: number;
+    readonly completionSweep: number;
 }
 
 // #endregion
@@ -226,8 +249,16 @@ export class DesignTokens {
         toolbar: DesignTokens.glyph(DesignGlyph.toolbar),
         row: DesignTokens.glyph(DesignGlyph.row),
         menu: DesignTokens.glyph(DesignGlyph.menu),
+        menuAccessory: DesignTokens.glyph(DesignGlyph.menuAccessory),
         badge: DesignTokens.glyph(DesignGlyph.badge),
         compactControl: DesignTokens.glyph(DesignGlyph.compactControl),
+        rowClose: DesignTokens.glyph(DesignGlyph.rowClose),
+        tabStatusMark: DesignTokens.glyph(DesignGlyph.tabStatusMark),
+        paletteSearch: DesignTokens.glyph(DesignGlyph.paletteSearch),
+        paletteResult: DesignTokens.glyph(DesignGlyph.paletteResult),
+        paletteIntent: DesignTokens.glyph(DesignGlyph.paletteIntent),
+        paletteFavicon: DesignTokens.glyph(DesignGlyph.paletteFavicon),
+        addressSecurity: DesignTokens.glyph(DesignGlyph.addressSecurity),
     });
 
     /** `CrestMotion`'s starting scale for a surface that grows into view. */
@@ -320,6 +351,8 @@ export class DesignTokens {
             surface: DesignTokens.pair(DesignBrandTheme.surface),
             label: DesignTokens.pair(DesignBrandTheme.label),
             flyout: DesignTokens.pair(DesignBrandTheme.flyout),
+            qrSurface: DesignTokens.pair(DesignBrandTheme.qrSurface),
+            qrInk: DesignTokens.pair(DesignBrandTheme.qrInk),
             textDisplay: DesignTokens.pair(DesignBrandTheme.textDisplay),
             textSecondary: DesignTokens.pair(DesignBrandTheme.textSecondary),
         });
@@ -342,6 +375,7 @@ export class DesignTokens {
         this.motion = Object.freeze({
             press: this.eased(DesignMotion.press),
             surface: this.eased(DesignMotion.surface),
+            sidebarScrollBubble: this.eased(DesignMotion.sidebarScrollBubble),
             hover: this.eased(DesignMotion.hover),
             selection: this.eased(DesignMotion.selection),
             colorPop: this.spring(DesignMotion.colorPop),
@@ -369,21 +403,44 @@ export class DesignTokens {
             dismissal: this.eased(DesignMotion.dismissal),
             disclosure: this.spring(DesignMotion.disclosure),
             spaceSwipe: this.spring(DesignMotion.spaceSwipe),
+            spacePager: {
+                duration: DesignMotion.spaceSwipe.durationMilliseconds / 1000,
+                firstControlX: DesignMotion.spacePagerFirstControlX,
+                firstControlY: DesignMotion.spacePagerFirstControlY,
+                secondControlX: DesignMotion.spacePagerSecondControlX,
+                secondControlY: DesignMotion.spacePagerSecondControlY,
+            },
             scrollAlignment: this.spring(DesignMotion.scrollAlignment),
             styleChange: this.eased(DesignMotion.styleChange),
             peekEntrance: this.spring(DesignMotion.desktopPeekEntrance),
             peekDismissal: this.spring(DesignMotion.peekDismissal),
             palette: this.eased(DesignMotion.palette),
+            recovery: this.eased(DesignMotion.recovery),
             contentReveal: this.eased(DesignMotion.contentReveal),
             addressSwapOut: this.eased(DesignMotion.addressSwapOut),
             addressSwapIn: this.delayedSpring(DesignMotion.addressSwapIn),
             contentNavigation: this.spring(DesignMotion.contentNavigation),
+            loadingProgress: this.spring(DesignMotion.loadingProgress),
+            downloadFlightAppearance: this.eased(DesignMotion.downloadFlightAppearance),
+            downloadFlightTravel: {
+                ...this.eased(DesignMotion.downloadFlightTravel),
+                delay: (DesignMotion.downloadFlightTravel.delayMilliseconds ?? 0) / 1000,
+            },
+            contentState: this.spring(DesignMotion.contentState),
+            controlState: this.eased(DesignMotion.controlState),
+            reloadTurnOut: this.eased(DesignMotion.reloadTurnOut),
+            reloadTurnIn: this.eased(DesignMotion.reloadTurnIn),
+            paletteOpening: this.spring(DesignMotion.paletteOpening),
+            stopSymbolDelay: DesignMotion.stopSymbolDelayMilliseconds,
+            completionHold: DesignMotion.completionHoldMilliseconds,
+            completionSweep: DesignMotion.completionSweepMilliseconds,
             utilityFanReveal: this.spring(DesignMotion.utilityFanReveal),
             onboardingStep: this.spring(DesignMotion.onboardingStep),
             onboardingSheet: this.spring(DesignMotion.onboardingSheet),
             onboardingBackdropChange: this.eased(DesignMotion.onboardingBackdropChange),
             onboardingHandOver: this.spring(DesignMotion.onboardingHandOver),
             setupChips: this.spring(DesignMotion.setupChips),
+            setupChipFeedback: this.spring(DesignMotion.setupChipFeedback),
             guideChapter: this.eased(DesignMotion.guideChapter),
             guideStage: this.spring(DesignMotion.guideStage),
         });

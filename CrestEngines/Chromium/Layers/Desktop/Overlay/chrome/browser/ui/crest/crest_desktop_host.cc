@@ -23,6 +23,7 @@
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/crest/crest_chrome_hooks.h"
 #include "chrome/browser/ui/crest/crest_desktop_frame.h"
+#include "chrome/browser/ui/crest/crest_desktop_screen_sharing.h"
 #include "chrome/browser/ui/crest/crest_desktop_ui.h"
 #include "chrome/browser/ui/crest/crest_desktop_updates.h"
 #include "chrome/browser/ui/crest/crest_engine_browsers.h"
@@ -42,6 +43,7 @@
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/webui_config_map.h"
+#include "third_party/abseil-cpp/absl/functional/overload.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "ui/display/display.h"
 #include "ui/display/screen.h"
@@ -122,6 +124,8 @@ const char* WindowKindName(WindowKind kind) {
       return "private";
     case WindowKind::kQuick:
       return "quick";
+    case WindowKind::kBlank:
+      return "blank";
   }
 }
 
@@ -180,6 +184,15 @@ DesktopFrame* DesktopHost::OpenWindow(std::optional<std::string> window, bool ac
       activates);
 }
 
+DesktopFrame* DesktopHost::OpenBlankWindow(std::string space,
+                                          std::string profile) {
+  auto frame = std::make_unique<DesktopFrame>(
+      NewWindowName(), interface_profile_.get(), WindowKind::kBlank,
+      /*launches=*/false);
+  frame->SetBorrowedSpace(std::move(space), std::move(profile));
+  return AddFrame(std::move(frame), /*activates=*/true);
+}
+
 DesktopFrame* DesktopHost::OpenPrivateWindow(std::optional<std::string> url) {
   std::vector<std::string> opens;
   if (url && GURL(*url).is_valid()) opens.push_back(*url);
@@ -192,10 +205,9 @@ DesktopFrame* DesktopHost::OpenPrivateWindow(std::optional<std::string> url) {
   }
   BringForward(frame);
   if (opens.empty()) return frame;
-  // An interface that has not asked yet, as one loading again after its
-  // renderer died, takes them when it says hello.
+  // Keep addresses through startup recovery until the session takes them.
   DesktopBridge* bridge = BridgeFor(frame);
-  if (bridge && bridge->IsJavascriptAllowed()) {
+  if (bridge && bridge->IsJavascriptAllowed() && bridge->receives_addresses()) {
     base::ListValue urls;
     for (std::string& open : opens) urls.Append(std::move(open));
     bridge->OpenAddresses(std::move(urls));
@@ -302,6 +314,16 @@ views::Widget* DesktopHost::WidgetForBrowser(const Browser* browser) const {
 }
 
 void DesktopHost::FrameClosed(DesktopFrame* frame) {
+  // A renderer can disappear before it confirms close. Tell the core while
+  // it can still release the frame's pages before their browser goes away.
+  if (app_ && (frame->kind() == WindowKind::kPrivate || frame->kind() == WindowKind::kBlank)) {
+    CoreReply reply = core_->FrameRemoved(app_, frame->window());
+    if (reply.status == CREST_OK) {
+      Publish(reply, BridgeFor(frame));
+    } else {
+      LOG(ERROR) << "The core could not discard a closed window: " << reply.status;
+    }
+  }
   EngineBinding& binding = EngineBinding::Get();
   binding.Browsers().CloseWindow(frame->window());
   // Closing the private window ends private browsing: the engine lets go of
@@ -397,6 +419,11 @@ void DesktopHost::CloseCore() {
 }
 
 bool DesktopHost::OpenLaunch(std::vector<std::string> urls) {
+#if BUILDFLAG(IS_WIN)
+  // Each launch carrying links has its own source or clears the previous one.
+  // Record it before showing a Crest frame can change the foreground window.
+  if (!urls.empty() && !quitting_) launch_source_ = ForeignForegroundWindow();
+#endif
   if (!started_) {
     // The first launch: the window it is about to open takes them.
     launch_opens_.insert(launch_opens_.end(), urls.begin(), urls.end());
@@ -420,9 +447,6 @@ bool DesktopHost::OpenLaunch(std::vector<std::string> urls) {
   }
   // The interface decides what comes forward: the window a link opens in, or
   // a Quick Window over the app the person was in, which is kept for it.
-#if BUILDFLAG(IS_WIN)
-  launch_source_ = ForeignForegroundWindow();
-#endif
   DeliverLaunchOpens();
   return true;
 }
@@ -625,6 +649,30 @@ CoreReply DesktopHost::RestoreSession(const std::vector<uint8_t>& fingerprint,
 }
 
 CoreReply DesktopHost::Request(const std::vector<uint8_t>& request) {
+  const auto decoded =
+      engine::Decode<engine::PageRequest>(request.data(), request.size());
+  if (!decoded) {
+    return {CREST_INVALID_MESSAGE, {}};
+  }
+  const auto handled = std::visit(
+      absl::Overload{
+          [](const engine::ChooseShareSource& choice) {
+            return AnswerDesktopShareChoice(choice);
+          },
+          [](const engine::StopMediaCapture& request) {
+            return StopDesktopScreenSharing(request);
+          },
+          [this](const engine::MovePageToWindow& request) -> std::optional<bool> {
+            DesktopFrame* frame = FrameFor(GuidText(request.window_id));
+            if (!frame || frame->finishing()) return false;
+            return std::nullopt;
+          },
+          [](const auto&) -> std::optional<bool> { return std::nullopt; },
+      },
+      *decoded);
+  if (handled) {
+    return {CREST_OK, engine::Encode(*handled)};
+  }
   crest_engine_pages_t pages = EngineBinding::Get().Pages();
   crest_buffer_t answer{};
   CoreReply reply;
@@ -687,6 +735,23 @@ void CREST_CALL DesktopHost::Present(void* ui, const uint8_t* presentation, size
   auto* host = static_cast<DesktopHost*>(ui);
   const std::vector<uint8_t> bytes(presentation, presentation + length);
   for (DesktopBridge* bridge : host->bridges_) bridge->Presentation(bytes);
+}
+
+void DesktopHost::PresentForPage(
+    const engine::Guid& page_id,
+    const engine::EnginePresentation& presentation) {
+  EnginePage* page = EngineBinding::Get().Find(GuidText(page_id));
+  if (!page) {
+    return;
+  }
+  DesktopBridge* bridge = BridgeShowing(page->web_contents());
+  if (!bridge) {
+    DesktopFrame* frame = FrameFor(page->window());
+    bridge = frame ? BridgeFor(frame) : nullptr;
+  }
+  if (bridge) {
+    bridge->Presentation(engine::Encode(presentation));
+  }
 }
 
 void DesktopHost::Publish(const CoreReply& batch, DesktopBridge* except) {

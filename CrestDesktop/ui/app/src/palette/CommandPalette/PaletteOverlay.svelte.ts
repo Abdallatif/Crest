@@ -1,6 +1,9 @@
 import { untrack } from "svelte";
 import type { TransitionConfig } from "svelte/transition";
 
+import { DesignLayout } from "@crest/contracts";
+
+import { SpecialKey } from "../../core/SpecialKey";
 import type { PaletteInteraction } from "../PaletteInteraction.svelte";
 import type { PaletteMorph, PaletteParts } from "../PaletteMorph.svelte";
 import { PaletteListView } from "./PaletteListView";
@@ -25,13 +28,6 @@ export interface PaletteOverlayProps {
  * its own pace. Make it during the overlay's initialization.
  */
 export class PaletteOverlay {
-    // #region Static Variables
-
-    /** How much of the results' height the provider chips take while their strip shows. */
-    private static readonly chipStripHeight = 44;
-
-    // #endregion
-
     // #region Variables
 
     private readonly props: PaletteOverlayProps;
@@ -68,6 +64,9 @@ export class PaletteOverlay {
     /** The card's width, in pixels. */
     public readonly cardWidth: number;
 
+    /** A centered overlay keeps its full height while query results and chips change. */
+    public readonly cardHeight: string | undefined;
+
     /** The card's left edge, as CSS, while it drops into the field; centered otherwise. */
     public readonly cardLeft: string | undefined;
 
@@ -102,7 +101,7 @@ export class PaletteOverlay {
         const metrics = PaletteListView.metrics;
         this.drop = $derived(props.morph.drop);
         this.size = $derived(props.morph.size);
-        this.chips = $derived(props.model.reservesChipStrip ? PaletteOverlay.chipStripHeight : 0);
+        this.chips = $derived(props.model.chips.length ? DesignLayout.paletteChipStrip.points : 0);
         this.resultsHeight = $derived(
             Math.max(
                 metrics.minimumResultAreaHeight,
@@ -115,6 +114,9 @@ export class PaletteOverlay {
         this.cardWidth = $derived(
             this.drop?.width ??
                 Math.min(metrics.maximumCardWidth, Math.max(0, this.size.width - 2 * metrics.cardPadding)),
+        );
+        this.cardHeight = $derived(
+            this.dropping ? undefined : `${metrics.fieldHeight + this.resultsHeight + metrics.dividerHeight}px`,
         );
         this.cardLeft = $derived(this.drop ? `${this.drop.left}px` : undefined);
         this.cardTop = $derived(
@@ -141,6 +143,7 @@ export class PaletteOverlay {
             props.morph.overlayPresent = true;
             return (): void => {
                 props.morph.overlayPresent = false;
+                props.morph.release();
             };
         });
     }
@@ -148,6 +151,14 @@ export class PaletteOverlay {
     // #endregion
 
     // #region Actions - Coming and going
+
+    /** Lets Escape dismiss the palette when a control other than the field holds focus. */
+    public keyDown(event: KeyboardEvent): void {
+        if (event.defaultPrevented || event.isComposing || !SpecialKey.escape.matches(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.props.model.dismiss();
+    }
 
     /** The palette's parts, once every one is in the DOM. */
     private parts(): PaletteParts | null {
@@ -163,7 +174,7 @@ export class PaletteOverlay {
             return;
         }
         this.opened = true;
-        void this.props.morph.openPalette(found, this.leaving);
+        this.props.morph.openPalette(found, this.leaving);
         this.leaving = false;
     }
 
@@ -173,10 +184,7 @@ export class PaletteOverlay {
         if (!found || !this.opened) return { duration: 0 };
         // Leaving runs once, as the palette is taken away.
         this.leaving = true;
-        void this.props.morph.closePalette(found);
-        const animations = [...found.card.getAnimations({ subtree: true }), ...found.scrim.getAnimations()];
-        const ends = animations.map((animation) => Number(animation.effect?.getComputedTiming().endTime) || 0);
-        return { duration: Math.max(0, ...ends) };
+        return { duration: this.props.morph.closePalette(found) };
     }
 
     // #endregion

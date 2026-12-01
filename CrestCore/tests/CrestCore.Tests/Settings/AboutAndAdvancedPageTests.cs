@@ -53,6 +53,7 @@ public sealed partial class BrowserContractsTests {
         AssertLayout([
             (SettingsSection.AppIdentity, [SettingsItem.AppIdentity]),
             (SettingsSection.SoftwareUpdates, [SettingsItem.SoftwareUpdates]),
+            (SettingsSection.ReleaseNotes, [SettingsItem.ReleaseNotes]),
             (SettingsSection.CommunityAndSupport,
                 [SettingsItem.ShareFeedback, SettingsItem.ReportIssue, SettingsItem.ViewRoadmap])
         ], about);
@@ -103,8 +104,10 @@ public sealed partial class BrowserContractsTests {
         var advanced = SettingsPage(device, SettingsDestination.Advanced);
 
         AssertLayout([
-            (SettingsSection.Setup, [SettingsItem.RerunOnboarding, SettingsItem.ReviewAndCustomizeSetup]),
-            (SettingsSection.FeatureFlags, [SettingsItem.FeatureFlags])
+            (SettingsSection.Setup,
+                [SettingsItem.RerunOnboarding, SettingsItem.ReviewAndCustomizeSetup, SettingsItem.ImportFromAnotherBrowser]),
+            (SettingsSection.FeatureFlags, [SettingsItem.FeatureFlags]),
+            (SettingsSection.ImportAndExport, [SettingsItem.DataPortability])
         ], advanced);
         Assert.Equal(new SettingsDestinationControl(SettingsDestination.FeatureFlags),
             Row(advanced, SettingsItem.FeatureFlags).Control);
@@ -116,7 +119,9 @@ public sealed partial class BrowserContractsTests {
         var advanced = SettingsPage(device, SettingsDestination.Advanced);
 
         AssertLayout([
-            (SettingsSection.Setup, [SettingsItem.RerunOnboarding, SettingsItem.ReviewAndCustomizeSetup])
+            (SettingsSection.Setup,
+                [SettingsItem.RerunOnboarding, SettingsItem.ReviewAndCustomizeSetup, SettingsItem.ImportFromAnotherBrowser]),
+            (SettingsSection.ImportAndExport, [SettingsItem.DataPortability])
         ], advanced);
         Assert.DoesNotContain(advanced.Sections, section => section.Section == SettingsSection.FeatureFlags);
     }

@@ -58,6 +58,12 @@ export class TabRowModel {
         return id !== null && this.session.state.pages.get(id)?.phase === PagePhase.live;
     }
 
+    /** Whether the tab's page is currently loading. */
+    public get loading(): boolean {
+        const id = this.source.pageId;
+        return id !== null && this.session.state.pages.get(id)?.live.isLoading === true;
+    }
+
     /** The scaled icon size in CSS pixels for this row. */
     public get iconSize(): number {
         return SidebarLayout.rowIconSize * this.session.appearance.current.tabContentScale;
@@ -87,6 +93,11 @@ export class TabRowModel {
 
     // #region Actions - Interaction
 
+    /** A preview row is independent of the sidebar's roving focus. */
+    public mountPreview(element: HTMLElement): void {
+        element.tabIndex = 0;
+    }
+
     /** Activates the tab on Return or Space when the row itself holds focus. */
     public keyDown(event: KeyboardEvent): void {
         if (this.source.renaming || event.target !== event.currentTarget) return;
@@ -103,7 +114,12 @@ export class TabRowModel {
      */
     public click(event: MouseEvent): void {
         const onIcon = event.target instanceof Element && event.target.closest(TabRowModel.iconSelector) !== null;
-        if (onIcon && this.faviconReturns && this.source.sidebar?.returnToSavedLocation(this.source.tab.id, event))
+        if (
+            onIcon &&
+            this.faviconReturns &&
+            this.source.activates(event) &&
+            this.source.sidebar?.returnToSavedLocation(this.source.tab.id, event)
+        )
             return;
         this.source.select(event);
     }

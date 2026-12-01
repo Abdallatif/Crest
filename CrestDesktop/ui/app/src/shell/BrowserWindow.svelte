@@ -20,6 +20,7 @@
     import PeekLayer from "./PeekLayer.svelte";
     import ExtensionReviewLayer from "./prompts/ExtensionReview.svelte";
     import QuestionSheets from "./questions/QuestionSheets.svelte";
+    import ShareSourcePicker from "./ScreenSharing/ShareSourcePicker.svelte";
     import { Sidebar } from "./Sidebar";
     import PageAddress from "./Sidebar/PageAddress.svelte";
     import SidebarDialogLayer from "./SidebarDialogs.svelte";
@@ -109,6 +110,8 @@
     {/snippet}
     <div
         bind:this={layout.windowRoot}
+        role={model.isPrivate ? "region" : undefined}
+        aria-label={model.isPrivate ? "Private Browsing" : undefined}
         class={[layout.windowClass(space), layout.treatments.classes]}
         class:paper-selection={layout.appearance.tabs.selectedTabStyle.liesOnPaper}
         class:tint-selected-pins={layout.appearance.tabs.tintsSelectedPins}
@@ -274,6 +277,16 @@
                     exit={windowPeek}
                 />
             {/each}
+            {#if model.shareSources.offer}
+                {#key model.shareSources.offer.shareId}
+                    <ShareSourcePicker
+                        {session}
+                        sources={model.shareSources}
+                        offer={model.shareSources.offer}
+                        shownPageId={() => projection.page?.id ?? null}
+                    />
+                {/key}
+            {/if}
         </SpaceContentStrip>
         <!-- The sidebar's edge comes after the page area, whose margin moves the
          window: Chromium lays each box's drag area over those before it. -->
@@ -286,6 +299,9 @@
             downloads={model.liveDownloads}
             profileId={space.profileId}
             shows={layers.showsDownloadFlights}
+            {utilities}
+            completionProfileId={model.downloadNoticeProfileId}
+            files={downloads}
         />
         {#if recentTabs.held}
             {#key recentTabs.held.key}

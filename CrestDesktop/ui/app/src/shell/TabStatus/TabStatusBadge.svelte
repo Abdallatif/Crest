@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { glyphs } from "@crest/design";
+
     import SymbolIcon from "../../SymbolIcon.svelte";
     import type { TabStatusPresentation } from "./TabStatusPresentation.svelte";
 
@@ -12,20 +14,21 @@
 </script>
 
 {#if status.mark}
-    <span
-        role="button"
-        tabindex="0"
+    <button
+        type="button"
+        tabindex="-1"
+        data-roving-action
         class={["tab-status-badge", onTile && "on-tile", status.replacesIcon && "replaces-icon"]}
         style:--status-tint={status.mark.tint}
         title={status.mark.title}
         aria-label={status.mark.action.title}
         data-testid="tab-status-badge"
         onpointerdown={(event) => status.hold(event)}
-        onclick={(event) => status.press(event)}
         onkeydown={(event) => status.keyDown(event)}
+        onclick={(event) => status.press(event)}
     >
-        <SymbolIcon name={status.mark.symbol} size={8} strokeWidth={2.75} />
-    </span>
+        <SymbolIcon name={status.mark.symbol} role={glyphs.tabStatusMark} />
+    </button>
 {/if}
 
 <style>
@@ -37,6 +40,8 @@
         width: calc(13px * var(--tab-content-scale, 1));
         height: calc(13px * var(--tab-content-scale, 1));
         border-radius: 50%;
+        border: 0;
+        padding: 0;
         background: var(--status-tint);
         color: rgb(255 255 255);
         box-shadow: 0 0 0 1.5px var(--sidebar-glass, transparent);
