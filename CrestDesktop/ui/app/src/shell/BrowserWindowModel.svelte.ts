@@ -10,6 +10,7 @@ import type { WindowPalette } from "../palette/WindowPalette.svelte";
 import type { Session } from "../Session";
 import { WindowSettings } from "../settings/WindowSettings";
 import { SetupLauncher } from "../setup/SetupLauncher.svelte";
+import { SpaceAccess } from "../spaces/SpaceAccess";
 import { SpaceQuestions } from "../spaces/SpaceQuestions.svelte";
 import { RecentTabHold } from "../switcher/RecentTabHold.svelte";
 import type { TabPictures } from "../switcher/TabPictures";
@@ -21,13 +22,14 @@ import { CoreMenuPresenter } from "./ContextMenu/CoreMenuPresenter";
 import type { MenuLayer } from "./ContextMenu/MenuLayer.svelte";
 import { WindowPageMenus } from "./ContextMenu/WindowPageMenus.svelte";
 import { PageCosmetics } from "./ElementBlocking/PageCosmetics.svelte";
+import { WindowExtensionPopups } from "./ExtensionActions/WindowExtensionPopups.svelte";
 import { HeldModifiers } from "./HeldModifiers.svelte";
 import { HostPages } from "./HostPages";
 import { HostWindow } from "./HostWindow";
 import { WindowInfoBars } from "./InfoBars/WindowInfoBars.svelte";
 import { PageDocuments } from "./PageDocuments";
 import { WindowProcessFailures } from "./PageFailure/WindowProcessFailures.svelte";
-import { PageZoom } from "./PageZoom";
+import { PageZoom } from "./PageZoom.svelte";
 import { PopupWindowPresentation } from "./PopupWindowPresentation.svelte";
 import { ProfilePlacements } from "./ProfilePlacements.svelte";
 import { WindowPrompts } from "./prompts/WindowPrompts.svelte";
@@ -54,6 +56,7 @@ import { WindowGuide } from "./WindowGuide";
 import { WindowLayers } from "./WindowLayers";
 import { WindowLinkHover } from "./WindowLinkHover.svelte";
 import { WindowPagePictures } from "./WindowPagePictures.svelte";
+import { WindowPagePlacement } from "./WindowPagePlacement.svelte";
 import { WindowPeek } from "./WindowPeek.svelte";
 import { WindowShortcuts } from "./WindowShortcuts.svelte";
 import { WindowSpaceState } from "./WindowSpaceState.svelte";
@@ -145,6 +148,7 @@ export class BrowserWindowModel implements CardHost {
 
     /** Pictures of tabs shown by the window. */
     public readonly pictures: TabPictures;
+    public readonly pagePlacement: WindowPagePlacement;
 
     /** The window frame, sidebar placement and page geometry. */
     public readonly layout: WindowChromeLayout;
@@ -256,12 +260,26 @@ export class BrowserWindowModel implements CardHost {
         const windowPeek = new WindowPeek(opened, contents);
         const recentTabs = new RecentTabHold(opened);
         const pageFinds = new WindowFindPages(opened);
-        const pageZoom = new PageZoom(opened.core);
         const spaceQuestions = new SpaceQuestions(opened, windowQuestions);
         const processFailures = new WindowProcessFailures(opened);
         const projection = new WindowSpaceState(source, opened, contents, spaceQuestions, processFailures);
+        this.pagePlacement = new WindowPagePlacement(projection);
+        const pageZoom = new PageZoom(opened, {
+            get livePageIds() {
+                const pageId = windowPeek.commandPageId;
+                return pageId ? new Set([...projection.livePageIds, pageId]) : projection.livePageIds;
+            },
+        });
         const reader = new WindowReaderMode(opened, projection);
         new WindowPrompts(opened, windowQuestions, downloads);
+        const extensionPopups = new WindowExtensionPopups(opened, {
+            get space() {
+                return contents.space;
+            },
+            get pageId() {
+                return windowPeek.commandPageId ?? contents.page?.id ?? null;
+            },
+        });
         const commandContext = new WindowCommandContext(
             opened,
             contents,
@@ -271,6 +289,7 @@ export class BrowserWindowModel implements CardHost {
             pageFinds,
             pageZoom,
             reader,
+            extensionPopups,
         );
         const windowMenus = new CoreMenuPresenter(
             opened,
@@ -309,10 +328,12 @@ export class BrowserWindowModel implements CardHost {
         // Quick Window over this one; a Quick Window presents its own page's.
         new PopupWindowPresentation(opened);
         const cosmetics = new PageCosmetics(opened, projection);
+        const pages = new HostPages(opened, pageFinds);
+        $effect(() => opened.state.subscribe((batch) => pages.observe(batch)));
         new WindowActionPerformer(opened, {
             window: new HostWindow(opened),
             contents,
-            pages: new HostPages(opened, pageFinds),
+            pages,
             documents: new PageDocuments(opened),
             zoom: pageZoom,
             sidebar: windowSidebar,
@@ -324,6 +345,7 @@ export class BrowserWindowModel implements CardHost {
             peek: windowPeek,
             downloads,
             extensions: ExtensionStore.shared,
+            extensionPopups,
             clipboard,
             clearUndo,
             files: new LocalDocuments(opened),
@@ -395,6 +417,15 @@ export class BrowserWindowModel implements CardHost {
             windowPeek,
             pictures,
         );
+    }
+
+    // #endregion
+
+    // #region Actions - Keyboard
+
+    /** Leaves page fullscreen before the window handles Escape for another surface. */
+    public captureKey(event: KeyboardEvent): void {
+        if (!this.layout.fullscreen.exitOnEscape(event)) SpaceAccess.shared.verificationKey(this.session, event);
     }
 
     // #endregion

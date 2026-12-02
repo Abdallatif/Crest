@@ -6,7 +6,9 @@
     import { CommandPalette } from "../palette/CommandPalette";
     import type { Session } from "../Session";
     import type { MenuLayer } from "../shell/ContextMenu/MenuLayer.svelte";
+    import DeveloperPage from "../shell/DeveloperTools/DeveloperPage.svelte";
     import EmbeddedPage from "../shell/EmbeddedPage.svelte";
+    import FullscreenDisclosure from "../shell/FullscreenDisclosure.svelte";
     import NavigationButtons from "../shell/NavigationButtons.svelte";
     import Notices from "../shell/Notices.svelte";
     import PageFailureView from "../shell/PageFailure/PageFailureView.svelte";
@@ -34,8 +36,11 @@
     const palette = $derived(model.palette.model);
 </script>
 
+<svelte:window onkeydowncapture={(event) => model.fullscreen.exitOnEscape(event)} />
+
 <div
     class="quick-window"
+    class:page-fullscreen={model.fullscreen.active}
     role="dialog"
     aria-label={ShortcutCommand.newQuickWindow.title}
     tabindex="-1"
@@ -81,8 +86,6 @@
         >
             <button
                 class="peek-open-in"
-                aria-label={model.destinationHelp}
-                {...{ "aria-description": model.destination }}
                 title={model.destinationHelp}
                 disabled={!model.canKeep}
                 onclick={() => model.keepHere()}
@@ -95,9 +98,9 @@
                         size={DesignGlyph.paletteIntent.size}
                     />
                 {:else}
-                    <SymbolIcon name="eyeglasses" size={DesignGlyph.paletteResult.size} />
+                    <SymbolIcon name="square.grid.2x2" size={DesignGlyph.paletteIntent.size} />
                 {/if}
-                <span class="quick-destination-title">{model.destinationHelp}</span>
+                <span class="quick-destination-title">{model.destinationTitle}</span>
             </button>
             {#if space}
                 <span class="peek-destination-separator" aria-hidden="true"></span>
@@ -117,8 +120,21 @@
         <WindowControls shell={model.shell} />
     </header>
     <div class="quick-page" bind:this={model.pageHost}>
-        {#if !model.failureReplacesPage}
-            <EmbeddedPage {session} pageId={model.pageId} passive={false} />
+        {#if !model.failureReplacesPage && model.pageId}
+            {#key model.pageId}
+                <DeveloperPage
+                    {session}
+                    pageId={model.pageId}
+                    active={true}
+                    showsFailure={!!model.failure}
+                    commands={model}
+                    menus={model.menus}
+                >
+                    {#snippet surface()}
+                        <EmbeddedPage {session} pageId={model.pageId} passive={false} />
+                    {/snippet}
+                </DeveloperPage>
+            {/key}
         {/if}
         {#if model.still.image}
             <img class="quick-still" src={model.still.image.url} alt="" draggable={false} />
@@ -148,6 +164,7 @@
             tabs={space?.tabs ?? []}
         />
     {/if}
+    <FullscreenDisclosure fullscreen={model.fullscreen} />
 </div>
 
 <style>

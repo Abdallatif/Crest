@@ -293,6 +293,12 @@ extension MediaSessionReport {
     }
 }
 
+extension NextExtensionPopup {
+    func isRefreshed(by change: Change) -> Bool {
+        false
+    }
+}
+
 extension NormalizeBranding {
     func isRefreshed(by change: Change) -> Bool {
         false
@@ -2597,6 +2603,8 @@ extension DrawnFill {
 enum MenuChoice: Equatable, Sendable {
     case appMenuChoice(AppMenuChoice)
     case clearHistoryMenuChoice(ClearHistoryMenuChoice)
+    case developerInspectorChoice(DeveloperInspectorChoice)
+    case developerViewportChoice(DeveloperViewportChoice)
     case downloadDestinationChoice(DownloadDestinationChoice)
     case downloadMenuChoice(DownloadMenuChoice)
     case extensionMenuChoice(ExtensionMenuChoice)
@@ -2617,6 +2625,7 @@ enum MenuChoice: Equatable, Sendable {
     case setupSpaceMenuChoice(SetupSpaceMenuChoice)
     case shortcutMenuChoice(ShortcutMenuChoice)
     case shortcutPreferenceChoice(ShortcutPreferenceChoice)
+    case sidebarTabActionChoice(SidebarTabActionChoice)
     case siteControlPermissionChoice(SiteControlPermissionChoice)
     case siteControlSlotChoice(SiteControlSlotChoice)
     case siteControlSpaceChoice(SiteControlSpaceChoice)
@@ -2830,6 +2839,7 @@ enum PlatformAction: Sendable {
     case revealDownloadInFolder(RevealDownloadInFolder)
     case savePageAsWebArchive(SavePageAsWebArchive)
     case selectAllSidebarItems(SelectAllSidebarItems)
+    case selectDeveloperViewport(SelectDeveloperViewport)
     case shareHostPage(ShareHostPage)
     case showAbout(ShowAbout)
     case showArtworkCredits(ShowArtworkCredits)
@@ -2925,6 +2935,7 @@ protocol PlatformActionPerformer {
     func revealDownloadInFolder(_ value: RevealDownloadInFolder)
     func savePageAsWebArchive(_ value: SavePageAsWebArchive)
     func selectAllSidebarItems(_ value: SelectAllSidebarItems)
+    func selectDeveloperViewport(_ value: SelectDeveloperViewport)
     func shareHostPage(_ value: ShareHostPage)
     func showAbout(_ value: ShowAbout)
     func showArtworkCredits(_ value: ShowArtworkCredits)
@@ -3020,6 +3031,7 @@ extension PlatformAction {
         case .revealDownloadInFolder(let value): performer.revealDownloadInFolder(value)
         case .savePageAsWebArchive(let value): performer.savePageAsWebArchive(value)
         case .selectAllSidebarItems(let value): performer.selectAllSidebarItems(value)
+        case .selectDeveloperViewport(let value): performer.selectDeveloperViewport(value)
         case .shareHostPage(let value): performer.shareHostPage(value)
         case .showAbout(let value): performer.showAbout(value)
         case .showArtworkCredits(let value): performer.showArtworkCredits(value)
@@ -5824,6 +5836,18 @@ struct CurrentTabsOnly: Equatable, Sendable {
     }
 }
 
+struct CustomDeveloperViewport: Query, Equatable, Sendable {
+    typealias Answer = CustomDeveloperViewportReading
+
+    let width: String
+    let height: String
+    let available: DeveloperViewportSize
+}
+
+struct CustomDeveloperViewportReading: Equatable, Sendable {
+    let size: DeveloperViewportSize?
+}
+
 struct CustomFilterList: Equatable, Sendable, Identifiable {
     let id: UUID
     let url: String
@@ -5992,6 +6016,53 @@ struct DetachedSession: Query, Equatable, Sendable {
     typealias Answer = SessionState
 
     let seed: SessionState.Seed
+}
+
+struct DeveloperInspectorChoice: Equatable, Sendable {
+    let action: SiteControlAction
+}
+
+struct DeveloperToolbarReading: Equatable, Sendable {
+    let isAutomatic: Bool
+    let isVisible: Bool
+    let inspectorActions: [SiteControlAction]
+}
+
+struct DeveloperToolbarVisibility: Query, Equatable, Sendable {
+    typealias Answer = DeveloperToolbarReading
+
+    let automaticallyShows: Bool
+    let override: Bool?
+    let hasViewport: Bool
+    let scheme: String?
+    let host: String?
+}
+
+struct DeveloperToolsMenu: Query, Equatable, Sendable {
+    typealias Answer = MenuAnswer
+
+    let context: CommandContext
+    let offersImageClipboard: Bool
+}
+
+struct DeveloperViewportChoice: Equatable, Sendable {
+    let pageID: UUID
+    let preset: DeveloperViewportPreset
+}
+
+struct DeveloperViewportMenu: Query, Equatable, Sendable {
+    typealias Answer = MenuAnswer
+
+    let pageID: UUID
+    let selected: DeveloperViewportPreset
+    let available: DeveloperViewportSize
+}
+
+struct DeveloperViewportSize: Equatable, Sendable {
+    static let maximum: Int = 8192
+
+    var width: Int
+    var height: Int
 }
 
 struct DevelopmentAddressVerdict: Equatable, Sendable {
@@ -6391,6 +6462,7 @@ struct DownloadRowPresentation: Equatable, Sendable {
     let primaryAction: DownloadRowAction
     let finishedDestinations: [DownloadDestination]
     let primaryDestination: DownloadDestination?
+    let directFinishedDestination: DownloadDestination?
 }
 
 struct DownloadStarted: CoreChange, Equatable, Sendable {
@@ -6844,13 +6916,13 @@ struct ExportedDocument: Equatable, Sendable {
 }
 
 struct ExtensionAction: Equatable, Sendable, Identifiable {
-    let id: String
-    let name: String
-    let badge: String
-    let icon: Data?
-    let pinned: Bool
-    let enabled: Bool
-    let hasPopup: Bool
+    var id: String
+    var name: String
+    var badge: String
+    var icon: Data?
+    var pinned: Bool
+    var enabled: Bool
+    var hasPopup: Bool
 }
 
 struct ExtensionActionList: Equatable, Sendable {
@@ -6995,6 +7067,11 @@ struct ExtensionNotChangeable: Equatable, Sendable {
     var message: LocalizedStringResource {
         LocalizedStringResource("This extension is managed for you and can’t be changed.")
     }
+}
+
+struct ExtensionPopupStep: Equatable, Sendable {
+    let extensionID: String?
+    let closesPopup: Bool
 }
 
 struct ExtensionRemovalQuestion: Query, Equatable, Sendable {
@@ -8738,6 +8815,14 @@ struct NavigationStarted: EngineEvent, PageEvent, Equatable, Sendable {
     let pageID: UUID
     let url: String
     let sameDocument: Bool
+}
+
+struct NextExtensionPopup: Query, Equatable, Sendable {
+    typealias Answer = ExtensionPopupStep
+
+    let pinned: [ExtensionAction]
+    let page: [ExtensionAction]
+    let showing: String?
 }
 
 struct NoArchivedTabs: Equatable, Sendable {
@@ -11175,6 +11260,11 @@ struct SelectDefaultEngine: Intent, Equatable, Sendable {
     let engine: EngineKind?
 }
 
+struct SelectDeveloperViewport: Equatable, Sendable {
+    let pageID: UUID
+    let preset: DeveloperViewportPreset
+}
+
 struct SelectedRoot: Equatable, Sendable, Identifiable {
     let id: UUID
     let kind: SidebarRowKind
@@ -11975,6 +12065,18 @@ struct ShareableTab: Equatable, Sendable {
     let icon: Data?
 }
 
+struct SharedPinSidebar: Equatable, Sendable, Identifiable {
+    let id: UUID
+    let tabs: [TabState]
+    let sidebar: SidebarOutline
+}
+
+struct SharedPinSidebars: Query, Equatable, Sendable {
+    typealias Answer = [SharedPinSidebar]
+
+    let workspaceID: UUID
+}
+
 struct ShiftedDigit: Equatable, Sendable {
     var symbol: String
     var digit: String
@@ -12133,6 +12235,7 @@ struct ShownCards: Equatable, Sendable {
     let canClearOthers: Bool
     let focusedDeck: [UUID]
     let columnShares: [Double]
+    let heldUnloadedTabIDs: [UUID]
 }
 
 struct ShownTab: Equatable, Sendable {
@@ -12199,8 +12302,32 @@ struct SidebarSplitSlot: Equatable, Sendable {
     let index: Int
 }
 
+struct SidebarTabActionChoice: Equatable, Sendable {
+    let workspaceID: UUID
+    let spaceID: UUID
+    let tabID: UUID
+    let action: SidebarTabAction
+    let middleClick: Bool
+    let isNativeResident: Bool
+}
+
 struct SidebarTabCentre: Equatable, Sendable {
     let tabID: UUID
+}
+
+struct SidebarTabControl: Equatable, Sendable {
+    let tabID: UUID
+    let button: SidebarTabAction?
+    let middleClick: SidebarTabAction?
+}
+
+struct SidebarTabControls: Query, Equatable, Sendable {
+    typealias Answer = [SidebarTabControl]
+
+    let workspaceID: UUID
+    let windowID: UUID
+    let spaceID: UUID
+    let residentNativeTabIDs: [UUID]
 }
 
 struct SidebarWidgetCard: Equatable, Sendable, Identifiable {
@@ -13454,6 +13581,7 @@ struct TabContextMenu: Query, Equatable, Sendable {
     let tabID: UUID
     let layoutDirection: InterfaceLayoutDirection
     let isShared: Bool
+    let isNativeResident: Bool
 }
 
 struct TabCopied: CoreChange, Equatable, Sendable {
@@ -13489,6 +13617,7 @@ struct TabMenuChoice: Equatable, Sendable {
     let spaceID: UUID
     let tabID: UUID
     let action: TabMenuAction
+    let isNativeResident: Bool
 }
 
 struct TabPagePutAway: CoreChange, Equatable, Sendable {
@@ -13677,6 +13806,7 @@ struct TintedSymbolMenuIcon: Equatable, Sendable {
 }
 
 struct ToggleDeveloperToolbar: Equatable, Sendable {
+    let pageID: UUID
 }
 
 struct ToggleImportSource: Intent, SetupFlowIntent, Equatable, Sendable {
@@ -24421,6 +24551,139 @@ struct DesignTypography: Hashable, Sendable {
     }
 }
 
+/// The members of the core's `DeveloperViewportPreset`. A member's wire tag is its index in `all`.
+struct DeveloperViewportPreset: Hashable, Sendable {
+    let tag: Int
+    var name: String { facts.name }
+    var title: LocalizedStringResource { facts.title }
+    var symbol: String { facts.symbol }
+    var size: DeveloperViewportSize? { facts.size }
+    var editsSize: Bool { facts.editsSize }
+    private let facts: Facts
+
+    private init(
+        tag: Int,
+        name: String,
+        title: LocalizedStringResource,
+        symbol: String,
+        size: DeveloperViewportSize?,
+        editsSize: Bool
+    ) {
+        self.tag = tag
+        facts = Facts(name: name, title: title, symbol: symbol, size: size, editsSize: editsSize)
+    }
+
+    static let normal = DeveloperViewportPreset(
+        tag: 0,
+        name: "normal",
+        title: LocalizedStringResource("Normal — Preview Off"),
+        symbol: "rectangle",
+        size: nil,
+        editsSize: false
+    )
+    static let compactPhone = DeveloperViewportPreset(
+        tag: 1,
+        name: "compactPhone",
+        title: LocalizedStringResource("Compact Phone"),
+        symbol: "iphone",
+        size: DeveloperViewportSize(width: 375, height: 667),
+        editsSize: false
+    )
+    static let phone = DeveloperViewportPreset(
+        tag: 2,
+        name: "phone",
+        title: LocalizedStringResource("Phone"),
+        symbol: "iphone",
+        size: DeveloperViewportSize(width: 390, height: 844),
+        editsSize: false
+    )
+    static let largePhone = DeveloperViewportPreset(
+        tag: 3,
+        name: "largePhone",
+        title: LocalizedStringResource("Large Phone"),
+        symbol: "iphone",
+        size: DeveloperViewportSize(width: 430, height: 932),
+        editsSize: false
+    )
+    static let desktop = DeveloperViewportPreset(
+        tag: 4,
+        name: "desktop",
+        title: LocalizedStringResource("Desktop"),
+        symbol: "laptopcomputer",
+        size: DeveloperViewportSize(width: 1280, height: 800),
+        editsSize: false
+    )
+    static let wideDesktop = DeveloperViewportPreset(
+        tag: 5,
+        name: "wideDesktop",
+        title: LocalizedStringResource("Wide Desktop"),
+        symbol: "display",
+        size: DeveloperViewportSize(width: 1920, height: 1080),
+        editsSize: false
+    )
+    static let ultrawide = DeveloperViewportPreset(
+        tag: 6,
+        name: "ultrawide",
+        title: LocalizedStringResource("Ultrawide"),
+        symbol: "display",
+        size: DeveloperViewportSize(width: 2560, height: 1080),
+        editsSize: false
+    )
+    static let custom = DeveloperViewportPreset(
+        tag: 7,
+        name: "custom",
+        title: LocalizedStringResource("Custom"),
+        symbol: "ruler",
+        size: nil,
+        editsSize: true
+    )
+
+    static let all: [DeveloperViewportPreset] = [
+        normal,
+        compactPhone,
+        phone,
+        largePhone,
+        desktop,
+        wideDesktop,
+        ultrawide,
+        custom
+    ]
+
+    static func named(_ name: String?) -> DeveloperViewportPreset? {
+        all.first { $0.name == name }
+    }
+
+    static func == (lhs: DeveloperViewportPreset, rhs: DeveloperViewportPreset) -> Bool {
+        lhs.tag == rhs.tag
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(tag)
+    }
+
+    private final class Facts: Sendable {
+        let name: String
+        let title: LocalizedStringResource
+        let symbol: String
+        let size: DeveloperViewportSize?
+        let editsSize: Bool
+
+        init(
+            name: String,
+            title: LocalizedStringResource,
+            symbol: String,
+            size: DeveloperViewportSize?,
+            editsSize: Bool
+        ) {
+            self.name = name
+            self.title = title
+            self.symbol = symbol
+            self.size = size
+            self.editsSize = editsSize
+        }
+    }
+}
+
 /// The members of the core's `DevicePlatform`. A member's wire tag is its index in `all`.
 /// Core-only behavior, not emitted: `forcesSetup`, `signInScope`.
 struct DevicePlatform: Hashable, Sendable {
@@ -24660,8 +24923,8 @@ struct DevicePlatform: Hashable, Sendable {
         supportsMenuSelectionActions: true,
         supportsCompactHeaderActions: false,
         supportsDeveloperTools: true,
-        supportsDeveloperToolbar: false,
-        supportsPageCapture: false,
+        supportsDeveloperToolbar: true,
+        supportsPageCapture: true,
         supportsHardReload: true,
         supportsMultipleEngines: false,
         supportsHomeScreenShortcuts: false,
@@ -24673,7 +24936,7 @@ struct DevicePlatform: Hashable, Sendable {
         supportsWebArchiveExport: true,
         supportsPrinting: true,
         supportsPageQrCode: true,
-        supportsExtensionPopupCycling: false,
+        supportsExtensionPopupCycling: true,
         supportsExtensionSidePanels: false,
         supportsShortcutCustomization: true,
         supportsCloudSync: false,
@@ -31358,7 +31621,7 @@ struct PaletteReason: Hashable, Sendable {
 }
 
 /// The members of the core's `PaletteRowKind`. A member's wire tag is its index in `all`.
-/// Core-only behavior, not emitted: `destination`.
+/// Core-only behavior, not emitted: `destination`, `subject`.
 struct PaletteRowKind: Hashable, Sendable {
     let tag: Int
     var name: String { facts.name }
@@ -41749,7 +42012,7 @@ struct ShortcutCommand: Hashable, Sendable {
         isOptionAlternate: false,
         isReservedFromPages: false,
         defaultPreference: ShortcutPreference.useBoth,
-        actsOnPage: false,
+        actsOnPage: true,
         managesPalette: false,
         waitsInPaletteUntilAvailable: false,
         recentTabDirection: nil,
@@ -43406,6 +43669,31 @@ struct SidebarChromeLabel: Hashable, Sendable {
         name: "sidebarWidgetChoice",
         text: LocalizedStringResource("Widget %lld, %@")
     )
+    static let closeNamedTab = SidebarChromeLabel(
+        tag: 50,
+        name: "closeNamedTab",
+        text: LocalizedStringResource("Close %@")
+    )
+    static let unloadNamedTab = SidebarChromeLabel(
+        tag: 51,
+        name: "unloadNamedTab",
+        text: LocalizedStringResource("Unload %@")
+    )
+    static let deleteNamedTab = SidebarChromeLabel(
+        tag: 52,
+        name: "deleteNamedTab",
+        text: LocalizedStringResource("Delete %@")
+    )
+    static let folderActions = SidebarChromeLabel(
+        tag: 53,
+        name: "folderActions",
+        text: LocalizedStringResource("Folder actions")
+    )
+    static let groupActions = SidebarChromeLabel(
+        tag: 54,
+        name: "groupActions",
+        text: LocalizedStringResource("Group actions")
+    )
 
     static let all: [SidebarChromeLabel] = [
         savedTabsLabel,
@@ -43457,7 +43745,12 @@ struct SidebarChromeLabel: Hashable, Sendable {
         navigation,
         sidebarWidgets,
         chooseSidebarWidget,
-        sidebarWidgetChoice
+        sidebarWidgetChoice,
+        closeNamedTab,
+        unloadNamedTab,
+        deleteNamedTab,
+        folderActions,
+        groupActions
     ]
 
     static func named(_ name: String?) -> SidebarChromeLabel? {
@@ -43655,6 +43948,72 @@ struct SidebarSpacing: Hashable, Sendable {
             self.name = name
             self.title = title
             self.factor = factor
+        }
+    }
+}
+
+/// The members of the core's `SidebarTabAction`. A member's wire tag is its index in `all`.
+/// Core-only behavior, not emitted: `offers`, `showsButton`, `intent`.
+struct SidebarTabAction: Hashable, Sendable {
+    let tag: Int
+    var name: String { facts.name }
+    var symbol: String { facts.symbol }
+    var tooltip: MenuLabel? { facts.tooltip }
+    var accessibleLabel: SidebarChromeLabel { facts.accessibleLabel }
+    private let facts: Facts
+
+    private init(tag: Int, name: String, symbol: String, tooltip: MenuLabel?, accessibleLabel: SidebarChromeLabel) {
+        self.tag = tag
+        facts = Facts(name: name, symbol: symbol, tooltip: tooltip, accessibleLabel: accessibleLabel)
+    }
+
+    static let close = SidebarTabAction(
+        tag: 0,
+        name: "close",
+        symbol: "xmark",
+        tooltip: nil,
+        accessibleLabel: SidebarChromeLabel.closeNamedTab
+    )
+    static let unload = SidebarTabAction(
+        tag: 1,
+        name: "unload",
+        symbol: "minus",
+        tooltip: MenuLabel.unloadTab,
+        accessibleLabel: SidebarChromeLabel.unloadNamedTab
+    )
+    static let delete = SidebarTabAction(
+        tag: 2,
+        name: "delete",
+        symbol: "xmark",
+        tooltip: MenuLabel.deleteTab,
+        accessibleLabel: SidebarChromeLabel.deleteNamedTab
+    )
+
+    static let all: [SidebarTabAction] = [close, unload, delete]
+
+    static func named(_ name: String?) -> SidebarTabAction? {
+        all.first { $0.name == name }
+    }
+
+    static func == (lhs: SidebarTabAction, rhs: SidebarTabAction) -> Bool {
+        lhs.tag == rhs.tag
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(tag)
+    }
+
+    private final class Facts: Sendable {
+        let name: String
+        let symbol: String
+        let tooltip: MenuLabel?
+        let accessibleLabel: SidebarChromeLabel
+
+        init(name: String, symbol: String, tooltip: MenuLabel?, accessibleLabel: SidebarChromeLabel) {
+            self.name = name
+            self.symbol = symbol
+            self.tooltip = tooltip
+            self.accessibleLabel = accessibleLabel
         }
     }
 }
@@ -44058,7 +44417,7 @@ struct SiteControlAction: Hashable, Sendable {
         onWhileTabIs: nil,
         command: ShortcutCommand.capturePage,
         requiredCapability: nil,
-        platforms: [DevicePlatform.desktop],
+        platforms: [DevicePlatform.desktop, DevicePlatform.windows],
         keepsSiteControlsOpen: false,
         showsOnlyWhenAvailable: false
     )
@@ -44415,7 +44774,7 @@ struct SiteControlAction: Hashable, Sendable {
         onWhileTabIs: nil,
         command: ShortcutCommand.toggleDeveloperToolbar,
         requiredCapability: nil,
-        platforms: [DevicePlatform.desktop],
+        platforms: [DevicePlatform.desktop, DevicePlatform.windows],
         keepsSiteControlsOpen: true,
         showsOnlyWhenAvailable: false
     )
@@ -50401,6 +50760,13 @@ struct TabMenuAction: Hashable, Sendable {
         symbol: "checkmark.circle",
         isDestructive: false
     )
+    static let newSavedFolder = TabMenuAction(
+        tag: 31,
+        name: "newSavedFolder",
+        label: MenuLabel.newFolder,
+        symbol: "folder.badge.plus",
+        isDestructive: false
+    )
 
     static let all: [TabMenuAction] = [
         stopSharing,
@@ -50433,7 +50799,8 @@ struct TabMenuAction: Hashable, Sendable {
         close,
         delete,
         addToSelection,
-        selectAllTabs
+        selectAllTabs,
+        newSavedFolder
     ]
 
     static func named(_ name: String?) -> TabMenuAction? {

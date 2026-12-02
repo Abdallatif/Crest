@@ -40,11 +40,11 @@ internal sealed class PageRules {
     /// the opener's interface hands it over.
     internal bool TracksOfferedWindowHandoffs { get; }
 
-    /// Whether finishing a load renews the renderer's automatic recovery budget.
-    internal bool RenewsCrashBudgetOnLoadFinish { get; }
-
     /// Whether an element picker opened from a context menu can reach only the main frame.
     internal bool RequiresMainFrameForElementPicker { get; }
+
+    /// Whether the inspector can open directly on its Network panel.
+    internal bool OpensInspectorNetworkPanel { get; }
 
     #endregion
 
@@ -59,8 +59,8 @@ internal sealed class PageRules {
         bool startsAtDefaultZoom,
         bool requiresReaderFacts,
         bool tracksOfferedWindowHandoffs,
-        bool renewsCrashBudgetOnLoadFinish,
-        bool requiresMainFrameForElementPicker) {
+        bool requiresMainFrameForElementPicker,
+        bool opensInspectorNetworkPanel) {
         SupportsTranslation = supportsTranslation;
         SupportsSpellChecking = supportsSpellChecking;
         SupportsPictureInPictureWindow = supportsPictureInPictureWindow;
@@ -68,8 +68,8 @@ internal sealed class PageRules {
         StartsAtDefaultZoom = startsAtDefaultZoom;
         RequiresReaderFacts = requiresReaderFacts;
         TracksOfferedWindowHandoffs = tracksOfferedWindowHandoffs;
-        RenewsCrashBudgetOnLoadFinish = renewsCrashBudgetOnLoadFinish;
         RequiresMainFrameForElementPicker = requiresMainFrameForElementPicker;
+        OpensInspectorNetworkPanel = opensInspectorNetworkPanel;
     }
 
     #endregion

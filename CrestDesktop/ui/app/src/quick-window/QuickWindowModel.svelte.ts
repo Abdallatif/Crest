@@ -20,6 +20,7 @@ import {
     readEnginePresentation,
     ReleaseQuickWindowPage,
     RememberQuickWindowSpace,
+    SpacePickerLabel,
     type SpaceState,
     SpaceWell,
     TabPlacement,
@@ -40,16 +41,22 @@ import { Browsing } from "../core/Browsing";
 import type { Session } from "../Session";
 import { CoreMenuPresenter } from "../shell/ContextMenu/CoreMenuPresenter";
 import type { MenuLayer } from "../shell/ContextMenu/MenuLayer.svelte";
+import { DeveloperCaptures } from "../shell/DeveloperTools/DeveloperCaptures";
+import { DeveloperTools } from "../shell/DeveloperTools/DeveloperTools";
 import { DocumentFocus } from "../shell/DocumentFocus";
 import { EmbeddedPageSurfaces } from "../shell/EmbeddedPageSurfaces";
+import { WindowExtensionPopups } from "../shell/ExtensionActions/WindowExtensionPopups.svelte";
 import { PageExports } from "../shell/PageExports";
 import { NavigationFailureSubject } from "../shell/PageFailure/NavigationFailureSubject";
+import { PageFullscreen } from "../shell/PageFullscreen";
+import { PageZoom } from "../shell/PageZoom.svelte";
 import { PopupWindowPresentation } from "../shell/PopupWindowPresentation.svelte";
 import { ReaderModeControl } from "../shell/ReaderMode/ReaderModeControl";
 import { WindowReaderMode } from "../shell/ReaderMode/WindowReaderMode.svelte";
 import { WindowShareSources } from "../shell/ScreenSharing/WindowShareSources.svelte";
 import { PageAddressLoads } from "../shell/Sidebar/PageAddressLoads.svelte";
 import { WindowFrameState } from "../shell/WindowFrameState";
+import { WindowWebNotifications } from "../shell/WindowWebNotifications.svelte";
 import { WindowNotices } from "../WindowNotices";
 import { QuickWindowActionPerformer } from "./QuickWindowActionPerformer";
 import { QuickWindowPalette } from "./QuickWindowPalette.svelte";
@@ -83,9 +90,6 @@ interface QuickWindowClose {
 export class QuickWindowModel {
     // #region Static Variables
 
-    /** What Open In names where the page is private browsing's. */
-    public static readonly privateBrowsing = "Private Browsing";
-
     private static readonly text = TextFormat.shared;
     private static readonly handoffTimeout = 10_000;
 
@@ -93,9 +97,13 @@ export class QuickWindowModel {
 
     // #region Variables
 
+    public readonly zoom: PageZoom;
+
     public readonly session: Session;
     public readonly request: QuickWindowRequest;
     public readonly shell: ShellTransport;
+    public readonly extensionPopups: WindowExtensionPopups;
+    public readonly fullscreen: PageFullscreen;
     public readonly shareSources: WindowShareSources;
     public readonly browsing: Browsing;
 
@@ -114,6 +122,7 @@ export class QuickWindowModel {
 
     private readonly clock: TransientActivityClock;
     private readonly addressLoads: PageAddressLoads;
+    private readonly notifications: WindowWebNotifications;
     public pageHost: HTMLElement | undefined;
     private closing = $state(false);
     private promoted = false;
@@ -234,7 +243,12 @@ export class QuickWindowModel {
 
     /** What Open In names: the Space the page would be kept in. */
     public get destination(): string {
-        return this.space?.settings.name ?? QuickWindowModel.privateBrowsing;
+        return this.space?.settings.name ?? SpacePickerLabel.space.text;
+    }
+
+    /** The toolbar names a Space when it has one, as BrowserPeekDestinationPrimaryButton does. */
+    public get destinationTitle(): string {
+        return this.space ? this.destinationHelp : PeekLabel.openIn.text;
     }
 
     /** Open In's help, naming the Space. */
@@ -261,13 +275,17 @@ export class QuickWindowModel {
         this.shareSources = new WindowShareSources(session);
         this.request = request;
         this.shell = shell;
+        this.fullscreen = new PageFullscreen(shell);
         this.spaceId = request.spaceId;
+        this.extensionPopups = new WindowExtensionPopups(session, this);
         this.browsing = new Browsing(session);
         this.menus = new CoreMenuPresenter(session, this, menuLayer);
         this.palette = new QuickWindowPalette(this);
         this.reader = new WindowReaderMode(session, this);
+        this.zoom = new PageZoom(session, this);
         this.still = new QuickWindowStill(session.core);
         this.addressLoads = new PageAddressLoads();
+        this.notifications = new WindowWebNotifications(session);
         this.clock = new TransientActivityClock(() => void this.close({ archives: true, returnsFocus: false }));
         $effect(() => this.clock.follow(this.session.state.links?.archivePolicy.lifetime ?? null));
         $effect(() => this.clock.use(this.frame.active));
@@ -301,9 +319,11 @@ export class QuickWindowModel {
         this.shell.onPresentation = (bytes) => {
             const presentation = readEnginePresentation(new WireReader(bytes));
             this.reader.respond(presentation);
+            this.notifications.respond(presentation);
             this.shareSources.respond(presentation);
             this.addressLoads.respond(presentation);
             this.still.respond(presentation);
+            DeveloperCaptures.shared.respond(presentation);
             PageExports.shared.respond(presentation);
         };
         if (!this.request.pageId) void this.openOwnPage();
@@ -417,15 +437,13 @@ export class QuickWindowModel {
                 : InterfaceLayoutDirection.leftToRight,
             pageFacts: {
                 hasDocument,
-                currentZoom: null,
+                currentZoom: pageId ? this.zoom.factor(pageId) : null,
                 canToggleReaderMode: reader.canToggle,
                 isReaderModeActive: reader.isActive,
                 canFindAgain: false,
                 canSearchUtility: false,
-                hasDeveloperViewport: false,
-                isDeveloperModeEnabled: false,
-                canCapture: false,
-                canOpenNextExtension: false,
+                ...DeveloperTools.of(this.session).facts(pageId),
+                canOpenNextExtension: this.extensionPopups.canOpen(pageId),
                 canAddToHomeScreen: false,
                 canHideToolbar: false,
             },
