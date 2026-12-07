@@ -129,8 +129,8 @@ public sealed partial class Palette {
     /// up to the next `/` once a path is typed, and only for places a person
     /// typed or picked within the lifetime, a tab shows or keeps, or history
     /// visited at least four times before the Space began remembering. The
-    /// new-tab palette also recognizes an unambiguous host prefix from the
-    /// built-in website providers. It can offer a homepage with inline
+    /// new-tab palette and Start Page also recognize an unambiguous host
+    /// prefix from the built-in website providers, even with inline
     /// completion turned off. Null when the address is already complete.
     private AddressMatch? Completion(PaletteRankingInput question) {
         if (context.Space is null || TypedAddress.Of(question.Text) is not { } typed
@@ -147,7 +147,7 @@ public sealed partial class Palette {
             if (string.Equals(match.Text, typed.Text, StringComparison.OrdinalIgnoreCase)) return null;
             if (best is null || match.Outranks(best, Use)) best = match;
         }
-        return best ?? (question.StartsNewTab && typed.Path is null ? ProviderHomepage(typed) : null);
+        return best ?? (question.PrioritizesAddresses && typed.Path is null ? ProviderHomepage(typed) : null);
     }
 
     private AddressMatch? ProviderHomepage(TypedAddress typed) {

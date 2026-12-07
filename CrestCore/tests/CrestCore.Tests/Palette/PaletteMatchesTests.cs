@@ -41,12 +41,15 @@ public sealed partial class BrowserContractsTests {
         Assert.Equal("https://www.youtube.com/", device.Authority.Current.ViewedSpace(space)!.Tabs.Single(tab => tab.Id == device.Tab(window, space)).Url);
     }
 
-    [Fact]
-    public void NewTabPaletteRecognizesABuiltInWebsiteInAFreshSpace() {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NewTabPaletteRecognizesABuiltInWebsiteInAFreshSpace(bool usesStartPage) {
         var (session, space) = PaletteSession([]);
         using var device = new TestDevice(session);
         var window = device.Open(space);
-        var origin = new PaletteOrigin(window, space, device.Tab(window, space), null, PaletteSurface.NewTab);
+        var surface = usesStartPage ? PaletteSurface.Embedded : PaletteSurface.NewTab;
+        var origin = new PaletteOrigin(window, space, device.Tab(window, space), null, surface);
 
         var rows = Ranked(device.Query(Matching(origin, "you")));
 

@@ -139,21 +139,21 @@ public sealed partial class Palette {
         bool searches = intent?.Kind == PaletteRowKind.Search;
         bool completes = question.AllowsCompletion && (!searches || query.IsName);
         var habit = Preferences.LearnsChoices ? context.Memory.Habit(query.Text, context.Now) : null;
-        var match = completes && (Preferences.CompletesInline || question.StartsNewTab && searches) ? Completion(question) : null;
-        if (!question.StartsNewTab && match is not null && habit is not null && habit != PaletteDestination.Address(match.Opens)) match = null;
+        var match = completes && (Preferences.CompletesInline || question.PrioritizesAddresses && searches) ? Completion(question) : null;
+        if (!question.PrioritizesAddresses && match is not null && habit is not null && habit != PaletteDestination.Address(match.Opens)) match = null;
         var completion = Preferences.CompletesInline ? match : null;
-        var direct = question.StartsNewTab && intent?.Kind == PaletteRowKind.OpenAddress ? intent : null;
-        string? opened = question.StartsNewTab && searches ? match?.Opens ?? intent?.Address : intent?.Address;
+        var direct = question.PrioritizesAddresses && intent?.Kind == PaletteRowKind.OpenAddress ? intent : null;
+        string? opened = question.PrioritizesAddresses && searches ? match?.Opens ?? intent?.Address : intent?.Address;
         var ranked = Rank(query, question, opened);
         var lead = PaletteLeadRule.First(context,
-            new(query, match, completes ? habit : null, ranked, completes, searches, question.StartsNewTab, direct));
+            new(query, match, completes ? habit : null, ranked, completes, searches, question.PrioritizesAddresses, direct));
         if (lead is not null) ranked.RemoveAll(entry => entry.Row with { Reason = lead.Row.Reason } == lead.Row);
         List<PaletteGroup> groups = [];
         List<PaletteRow> intents = [];
         if (lead is not null && Preferences.ShowsTopHit) groups.Add(new(PaletteSection.TopHit, [lead.Row]));
         else if (lead is not null) intents.Add(lead.Row);
         intents.AddRange(found.Where(row => row.Address != lead?.Row.Address
-            && !(question.StartsNewTab && match is not null && row.Kind == PaletteRowKind.OpenAddress)));
+            && !(question.PrioritizesAddresses && match is not null && row.Kind == PaletteRowKind.OpenAddress)));
         var matching = MatchingProviders(query);
         var offered = matching.Count == 0
             ? null : new SearchOffer(matching[0], matching[0].HasShortcut(PaletteNotation.Provider.Word(query.Text)));

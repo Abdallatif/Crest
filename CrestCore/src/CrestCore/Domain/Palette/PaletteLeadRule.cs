@@ -10,7 +10,7 @@ namespace CrestCore.Domain;
 /// text that names no address it may only while that text is one word, and
 /// whether the text names no address, so it searches unless a place leads.
 internal sealed record PaletteLeading(PaletteQuery Query, AddressMatch? Completion, PaletteDestination? Habit,
-    IReadOnlyList<PaletteCandidate> Ranked, bool Completes, bool Searches, bool StartsNewTab, PaletteRow? DirectAddress);
+    IReadOnlyList<PaletteCandidate> Ranked, bool Completes, bool Searches, bool PrioritizesAddresses, PaletteRow? DirectAddress);
 
 #endregion
 
@@ -19,8 +19,8 @@ internal sealed record PaletteLeading(PaletteQuery Query, AddressMatch? Completi
 /// a calculation, the address the field completes, what the person picked at
 /// least twice for this text, the strongest place the text names for a
 /// person who puts sites before search, then a strongly used place whose
-/// title or address starts with the text. In the new-tab palette, a typed or
-/// completed address leads before any tab, and the search follows. A phrase,
+/// title or address starts with the text. For a new tab or from the Start
+/// Page, a typed or completed address leads and the search follows. A phrase,
 /// single letter, word followed by a space or deleted completion keeps its
 /// search first, unless it is a calculation.
 internal sealed class PaletteLeadRule {
@@ -33,9 +33,9 @@ internal sealed class PaletteLeadRule {
                 int.MaxValue, Place: null, MayLead: true)
             : null);
 
-    /// The address the field completes, or the address typed in a new-tab
-    /// palette. Outside the new-tab palette, a tab may lead for a completion
-    /// when the person prefers open tabs and it shows the page or site.
+    /// The address the field completes, or the address typed for a new tab
+    /// or on the Start Page. When editing a location, a tab may lead for a
+    /// completion when the person prefers open tabs and it shows the page or site.
     public static readonly PaletteLeadRule Completion = new((context, leading) => {
         if (leading.Completion is not { } completion)
             return leading.DirectAddress is { } typed
@@ -45,7 +45,7 @@ internal sealed class PaletteLeadRule {
         string? site = place is null ? null : PaletteMemory.Site(place);
         bool Shows(PaletteCandidate entry) => entry.Place is { } shown
             && (leading.Searches ? PaletteMemory.Site(shown) == site : shown == place);
-        if (!leading.StartsNewTab && context.Preferences.PrefersOpenTabs
+        if (!leading.PrioritizesAddresses && context.Preferences.PrefersOpenTabs
             && leading.Ranked.Where(entry => entry.Row.TabId is not null && Shows(entry))
                 .OrderByDescending(entry => entry.Source == PaletteSource.OpenTabs).ThenByDescending(entry => entry.Score)
                 .FirstOrDefault() is { } open)
